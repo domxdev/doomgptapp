@@ -1,6 +1,6 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "doomgpt",
+  "name": "doomgptapp",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-12",
   "assets": {
@@ -15,8 +15,8 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "doomgpt-db",
-      "database_id": "00000000-0000-0000-0000-000000000001",
+      "database_name": "doomgpt",
+      "database_id": "4bc833e1-4c2f-4056-808d-86b429c91afc",
       "migrations_dir": "migrations"
     }
   ]

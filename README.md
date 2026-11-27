@@ -26,10 +26,9 @@ For local Paystack test payments, create an ignored `.dev.vars` file with `PAYST
 
 ## Deploy
 
-1. Create a D1 database: `npx wrangler d1 create doomgpt-db`.
-2. Replace the placeholder `database_id` in `wrangler.jsonc` with the ID returned by that command.
-3. Apply the schema to the remote database: `npx wrangler d1 migrations apply doomgpt-db --remote`.
-4. Configure `PAYSTACK_SECRET_KEY` with `npx wrangler secret put PAYSTACK_SECRET_KEY`.
-5. Deploy with `npm run deploy`.
+1. This repository is configured to use the `doomgpt` D1 database in its Cloudflare account. If deploying to another account, create a D1 database and update `database_name` and `database_id` in `wrangler.jsonc`.
+2. Apply the schema to the remote database: `npx wrangler d1 migrations apply doomgpt --remote`.
+3. Configure `PAYSTACK_SECRET_KEY` with `npx wrangler secret put PAYSTACK_SECRET_KEY`.
+4. Deploy with `npm run deploy`.
 
 The Workers AI binding is used for Llama Guard safety checks; no AI API key is needed for that binding. The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, a server-enforced trial, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.
