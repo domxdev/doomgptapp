@@ -1,0 +1,339 @@
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import {
+  ArrowUp, Check, CircleHelp, Copy, Ellipsis, LogOut,
+  Menu, MessageSquare, Moon, Search, Settings2, ShieldCheck, Sparkles,
+  SquarePen, Trash2, X,
+} from "lucide-react";
+
+const SUGGESTIONS = [
+  { title: "Start a learning path", detail: "Build an ethical hacking roadmap" },
+  { title: "Explore a lab concept", detail: "Learn in an intentionally vulnerable environment" },
+  { title: "Plan an authorized review", detail: "Scope a security check for a system you own" },
+  { title: "Fix a vulnerability", detail: "Understand mitigations and verify the repair" },
+];
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+
+async function api(path, options = {}) {
+  const response = await fetch(`${API_BASE_URL}/api${path}`, {
+    ...options,
+    headers: { "Content-Type": "application/json", ...options.headers },
+  });
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const error = new Error(data.error || "Something went wrong.");
+    error.status = response.status;
+    error.data = data;
+    throw error;
+  }
+  return data;
+}
+
+function BrandMark({ className }) {
+  return <img className={className} src="/doomgpt-logo.svg" alt="" aria-hidden="true" />;
+}
+
+function App() {
+  const [user, setUser] = useState(null);
+  const [checkingSession, setCheckingSession] = useState(true);
+  const [authMode, setAuthMode] = useState("login");
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [chats, setChats] = useState([]);
+  const [activeChatId, setActiveChatId] = useState(null);
+  const [messages, setMessages] = useState([]);
+  const [input, setInput] = useState("");
+  const [sending, setSending] = useState(false);
+  const [chatError, setChatError] = useState("");
+  const [search, setSearch] = useState("");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [upgradeOpen, setUpgradeOpen] = useState(false);
+  const [billing, setBilling] = useState(null);
+  const [billingLoading, setBillingLoading] = useState(false);
+  const [checkoutLoading, setCheckoutLoading] = useState(false);
+  const [billingError, setBillingError] = useState("");
+  const [billingNotice, setBillingNotice] = useState("");
+  const [copiedId, setCopiedId] = useState("");
+  const bottomRef = useRef(null);
+  const inputRef = useRef(null);
+
+  useEffect(() => {
+    api("/auth/me").then(({ user: currentUser }) => {
+      if (currentUser) setUser(currentUser);
+    }).catch(() => {}).finally(() => setCheckingSession(false));
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+    api("/chats").then(({ chats: savedChats }) => setChats(savedChats)).catch((error) => setChatError(error.message));
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    api("/billing/status").then(({ billing: status }) => {
+      if (active) setBilling(status);
+    }).catch((error) => {
+      if (active) setBillingError(error.message);
+    });
+
+    const reference = new URLSearchParams(window.location.search).get("reference");
+    if (reference) {
+      setBillingLoading(true);
+      api("/billing/verify", {
+        method: "POST",
+        body: JSON.stringify({ reference }),
+      }).then(({ billing: status }) => {
+        if (!active) return;
+        setBilling(status);
+        setBillingNotice("Payment confirmed. Your DoomGPT access is upgraded.");
+        setBillingError("");
+        setUpgradeOpen(true);
+      }).catch((error) => {
+        if (active) setBillingError(error.message);
+      }).finally(() => {
+        if (!active) return;
+        setBillingLoading(false);
+        window.history.replaceState({}, "", window.location.pathname);
+      });
+    }
+    return () => { active = false; };
+  }, [user]);
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
+  }, [messages, sending]);
+
+  async function submitAuth(event) {
+    event.preventDefault();
+    setAuthError("");
+    setAuthLoading(true);
+    try {
+      const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
+      const { user: authenticatedUser } = await api(endpoint, {
+        method: "POST",
+        body: JSON.stringify({ email, password }),
+      });
+      setUser(authenticatedUser);
+      setPassword("");
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function startNewChat() {
+    setActiveChatId(null);
+    setMessages([]);
+    setChatError("");
+    setInput("");
+    setSidebarOpen(false);
+    inputRef.current?.focus();
+  }
+
+  async function openChat(chatId) {
+    setActiveChatId(chatId);
+    setMessages([]);
+    setChatError("");
+    setSidebarOpen(false);
+    try {
+      const data = await api(`/chats/${chatId}`);
+      setMessages(data.messages);
+    } catch (error) {
+      setChatError(error.message);
+    }
+  }
+
+  async function sendMessage(event) {
+    event?.preventDefault();
+    const text = input.trim();
+    if (!text || sending) return;
+    const previousMessages = messages;
+    setMessages((current) => [...current, { id: `pending-${Date.now()}`, role: "user", content: text }]);
+    setInput("");
+    setSending(true);
+    setChatError("");
+    try {
+      const result = await api("/chat", {
+        method: "POST",
+        body: JSON.stringify({ chatId: activeChatId, message: text }),
+      });
+      setActiveChatId(result.chat.id);
+      setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
+      setBilling(result.billing);
+      setChats((current) => [
+        result.chat,
+        ...current.filter((chat) => chat.id !== result.chat.id),
+      ]);
+    } catch (error) {
+      setMessages(previousMessages);
+      setInput(text);
+      if (error.status === 402) {
+        setBilling(error.data?.billing || billing);
+        setBillingError("");
+        setUpgradeOpen(true);
+      } else {
+        setChatError(error.message);
+      }
+    } finally {
+      setSending(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  async function deleteChat(chatId) {
+    try {
+      await api(`/chats/${chatId}`, { method: "DELETE" });
+      setChats((current) => current.filter((chat) => chat.id !== chatId));
+      if (activeChatId === chatId) startNewChat();
+    } catch (error) {
+      setChatError(error.message);
+    }
+  }
+
+  async function signOut() {
+    await api("/auth/logout", { method: "POST" }).catch(() => {});
+    setUser(null);
+    setChats([]);
+    setBilling(null);
+    setUpgradeOpen(false);
+    startNewChat();
+  }
+
+  async function startCheckout() {
+    setCheckoutLoading(true);
+    setBillingError("");
+    try {
+      const { authorizationUrl } = await api("/billing/checkout", { method: "POST" });
+      window.location.assign(authorizationUrl);
+    } catch (error) {
+      setBillingError(error.message);
+    } finally {
+      setCheckoutLoading(false);
+    }
+  }
+
+  async function copyMessage(message) {
+    await navigator.clipboard.writeText(message.content);
+    setCopiedId(message.id);
+    window.setTimeout(() => setCopiedId(""), 1500);
+  }
+
+  const filteredChats = chats.filter((chat) => chat.title.toLowerCase().includes(search.toLowerCase()));
+  if (checkingSession) return <div className="boot-screen"><BrandMark className="brand-mark" /></div>;
+
+  if (!user) {
+    return (
+      <main className="auth-screen">
+        <div className="auth-grain" />
+        <header className="auth-brand"><BrandMark className="brand-mark" /><span>doom<span>gpt</span></span></header>
+        <div className="auth-layout">
+          <section className="auth-story">
+            <div className="eyebrow"><span /> AUTHORIZED SECURITY LEARNING</div>
+            <h1>Learn to test<br />with <em>permission.</em></h1>
+            <p>Build practical security skills in safe labs, then turn what you learn into stronger defenses.</p>
+            <div className="story-foot"><span className="story-line" /><span>PRACTICE WITH AUTHORIZATION</span></div>
+          </section>
+          <section className="auth-panel">
+            <div className="auth-panel-top"><span className="auth-kicker">{authMode === "login" ? "WELCOME BACK" : "START LEARNING"}</span><span className="auth-status"><span /> SECURE ACCESS</span></div>
+            <h2>{authMode === "login" ? "Sign in" : "Create your account"}</h2>
+            <p className="auth-subtitle">{authMode === "login" ? "Continue your cybersecurity learning." : "Create your ethical security learning space."}</p>
+            <form className="auth-form" onSubmit={submitAuth}>
+              <label htmlFor="email">EMAIL ADDRESS</label>
+              <input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+              <label htmlFor="password">PASSWORD</label>
+              <input id="password" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="At least 8 characters" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required />
+              {authError && <p className="form-error">{authError}</p>}
+              <button className="auth-submit" type="submit" disabled={authLoading}>{authLoading ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"}<ArrowUp size={16} /></button>
+            </form>
+            <p className="auth-switch">{authMode === "login" ? "New to DoomGPT?" : "Already have an account?"}<button onClick={() => { setAuthMode(authMode === "login" ? "signup" : "login"); setAuthError(""); }}>{authMode === "login" ? "Create an account" : "Sign in"}</button></p>
+            <div className="auth-privacy"><ShieldCheck size={15} /><span>Your conversations stay yours. Protected with secure, HttpOnly sessions.</span></div>
+          </section>
+        </div>
+        <footer className="auth-footer"><span>DOOMGPT / 01</span><span>BUILT FOR RESPONSIBLE SECURITY</span><span>© 2026</span></footer>
+      </main>
+    );
+  }
+
+  return (
+    <div className={`app-shell ${sidebarOpen ? "sidebar-visible" : ""}`}>
+      {sidebarOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
+      <aside className="sidebar">
+        <div className="sidebar-head">
+          <button className="brand-lockup" onClick={startNewChat} aria-label="DoomGPT home"><BrandMark className="brand-mark" /><span>doom<span>gpt</span></span></button>
+          <button className="icon-button sidebar-close" aria-label="Close navigation" onClick={() => setSidebarOpen(false)}><X size={18} /></button>
+        </div>
+        <button className="new-chat-button" onClick={startNewChat}><SquarePen size={17} /><span>New chat</span><span className="new-key">N</span></button>
+        <label className="sidebar-search"><Search size={16} /><input placeholder="Search chats" value={search} onChange={(event) => setSearch(event.target.value)} /><kbd>⌘ K</kbd></label>
+        <div className="history-heading"><span>YOUR SPACE</span><span className="history-count">{filteredChats.length}</span></div>
+        <nav className="chat-history" aria-label="Conversation history">
+          {filteredChats.map((chat) => (
+            <div className={`history-row ${activeChatId === chat.id ? "active" : ""}`} key={chat.id}>
+              <button className="history-open" onClick={() => openChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>
+              <button className="history-delete" aria-label={`Delete ${chat.title}`} onClick={() => deleteChat(chat.id)}><Trash2 size={14} /></button>
+            </div>
+          ))}
+          {!filteredChats.length && <p className="history-empty">{search ? "No matching chats" : "Your conversations will appear here"}</p>}
+        </nav>
+        <div className="sidebar-bottom">
+          <div className="service-note"><span className="pulse-dot" /><span>ALL SYSTEMS OPERATIONAL</span></div>
+          <div className="profile-wrap">
+            <button className="profile-button" onClick={() => setMenuOpen(!menuOpen)}>
+              <span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span>
+              <span className="profile-info"><strong>{user.email.split("@")[0]}</strong><small>Personal workspace</small></span>
+              <Ellipsis size={18} />
+            </button>
+            {menuOpen && <div className="profile-menu"><button onClick={() => { setSettingsOpen(true); setMenuOpen(false); }}><Settings2 size={15} /> Settings</button><button onClick={signOut}><LogOut size={15} /> Sign out</button></div>}
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-panel">
+        <header className="topbar">
+          <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
+          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className="topbar-label"><span className="pulse-dot" /> PRIVATE SESSION</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+        </header>
+
+        <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
+          {!messages.length ? (
+            <div className="welcome-content">
+              <div className="welcome-mark"><BrandMark className="welcome-logo" /></div>
+              <p className="welcome-eyebrow">LEARN. PRACTICE IN LABS. DEFEND.</p>
+              <h1>What will you<br /><span>secure today?</span></h1>
+              <p className="welcome-sub">Explore security concepts in authorized labs, then learn how to fix what you find.</p>
+              <div className="suggestion-grid">{SUGGESTIONS.map((suggestion, index) => <button className="suggestion" key={suggestion.title} onClick={() => { setInput(suggestion.detail); inputRef.current?.focus(); }}><span className={`suggestion-index index-${index + 1}`}>0{index + 1}</span><span className="suggestion-copy"><strong>{suggestion.title}</strong><small>{suggestion.detail}</small></span><ArrowUp size={15} /></button>)}</div>
+            </div>
+          ) : (
+            <div className="message-list">{messages.map((message) => <article className={`message-row ${message.role}`} key={message.id}>
+              <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
+              <div className="message-content"><div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div><div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.role === "assistant" && <div className="message-actions"><button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button></div>}</div>
+            </article>)}{sending && <div className="message-row assistant"><div className="message-avatar"><BrandMark className="mini-mark" /></div><div className="thinking-state"><span /><span /><span /></div></div>}<div ref={bottomRef} /></div>
+          )}
+        </section>
+
+        <div className="composer-dock">
+          {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
+          <form className="composer" onSubmit={sendMessage}>
+            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Ask about ethical cybersecurity..." rows={1} maxLength={8000} aria-label="Message DoomGPT" />
+            <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
+          </form>
+          <div className="composer-footer"><span><kbd>Enter</kbd> to send <span className="footer-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span><span className="powered-label">DOOMGPT <span>×</span> CLOUDFLARE</span></div>
+        </div>
+        <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
+      </main>
+
+      {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">PREFERENCES</span><h2>Settings</h2></div><button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div><div className="settings-row"><div><strong>AI provider</strong><small>Responses powered by your connected API</small></div><span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span></div>      <div className="settings-row"><div><strong>Plan</strong><small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small></div><button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button></div><div className="settings-row"><div><strong>Appearance</strong><small>DoomGPT's dark workspace</small></div><span className="appearance-tag"><Moon size={14} /> Dark</span></div><div className="settings-account"><span>ACCOUNT</span><p>{user.email}</p><button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button></div></section></div>}
+
+      {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Get full access to DoomGPT after your five free replies every 7 days."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
+    </div>
+  );
+}
+
+export default App;

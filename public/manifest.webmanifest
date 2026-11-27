@@ -1,0 +1,19 @@
+{
+  "name": "DoomGPT - Ethical Security Tutor",
+  "short_name": "DoomGPT",
+  "description": "Learn defensive cybersecurity and authorized testing in safe labs.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#101010",
+  "theme_color": "#101010",
+  "icons": [
+    {
+      "src": "/doomgpt-logo.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

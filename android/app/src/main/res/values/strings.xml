@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">DoomGPT</string>
+    <string name="title_activity_main">DoomGPT</string>
+    <string name="package_name">com.doomgpt.app</string>
+    <string name="custom_url_scheme">com.doomgpt.app</string>
+</resources>

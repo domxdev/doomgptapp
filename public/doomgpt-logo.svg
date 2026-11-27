@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" fill="none">
+  <title>DoomGPT</title>
+  <defs>
+    <linearGradient id="outer" x1="82" y1="70" x2="403" y2="459" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#52080D"/>
+      <stop offset=".38" stop-color="#F12635"/>
+      <stop offset=".72" stop-color="#A30E1B"/>
+      <stop offset="1" stop-color="#350307"/>
+    </linearGradient>
+    <linearGradient id="fold" x1="145" y1="113" x2="370" y2="374" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FA3C48"/>
+      <stop offset=".48" stop-color="#970B18"/>
+      <stop offset="1" stop-color="#300306"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="0" cy="0" r="1" gradientTransform="matrix(48 59 -58 47 238 218)" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#FF9295"/>
+      <stop offset=".2" stop-color="#FF3345"/>
+      <stop offset=".62" stop-color="#BE1021"/>
+      <stop offset="1" stop-color="#45060D"/>
+    </radialGradient>
+    <filter id="shadow" x="22" y="18" width="468" height="486" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse">
+      <feGaussianBlur in="SourceAlpha" stdDeviation="9"/>
+      <feOffset dy="8"/>
+      <feComponentTransfer><feFuncA type="linear" slope=".38"/></feComponentTransfer>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+    <clipPath id="ribbon">
+      <path fill-rule="evenodd" d="M67 408 126 116c8-41 29-69 61-76 31-7 54 7 76 31l180 204c25 28 17 61-18 74L132 456c-37 13-72-9-65-48Zm100-58c-12-17-16-37-11-62l22-99c7-31 26-44 52-32 25 11 67 49 101 89l31 37-102 44-68 29c-10 5-18 3-25-6Z"/>
+    </clipPath>
+  </defs>
+  <g filter="url(#shadow)">
+    <path fill="url(#outer)" fill-rule="evenodd" d="M67 408 126 116c8-41 29-69 61-76 31-7 54 7 76 31l180 204c25 28 17 61-18 74L132 456c-37 13-72-9-65-48Zm100-58c-12-17-16-37-11-62l22-99c7-31 26-44 52-32 25 11 67 49 101 89l31 37-102 44-68 29c-10 5-18 3-25-6Z"/>
+    <g clip-path="url(#ribbon)">
+      <path d="M86 437 153 181c11-42 38-57 71-32l151 115c-24 18-51 26-77 12l-90-48c-22-12-38-2-45 24l-40 164-37 21Z" fill="url(#fold)" opacity=".8"/>
+      <path d="m155 412 117-43c36-13 67-35 88-64l-145 26-60 81Z" fill="#39050A" opacity=".78"/>
+    </g>
+    <circle cx="256" cy="272" r="37" fill="url(#eye)"/>
+    <circle cx="256" cy="272" r="9" fill="#FFE2E2" opacity=".95"/>
+    <circle cx="256" cy="272" r="17" stroke="#FF7C84" stroke-opacity=".34" stroke-width="2"/>
+  </g>
+</svg>

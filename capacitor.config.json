@@ -1,0 +1,5 @@
+{
+  "appId": "com.doomgpt.app",
+  "appName": "DoomGPT",
+  "webDir": "dist/client"
+}

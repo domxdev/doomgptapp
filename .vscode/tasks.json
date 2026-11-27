@@ -1,0 +1,283 @@
+{
+	"version": "2.0.0",
+	"tasks": [
+		{
+			"label": "Install DoomGPT dependencies",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" install --no-audit --no-fund",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Approve build tool install scripts",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" install-scripts approve esbuild workerd",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build DoomGPT preview",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Prepare local DoomGPT database",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\wrangler\\bin\\wrangler.js\" d1 migrations apply doomgpt-db --local",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Apply local D1 migration",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 migrations apply doomgpt-db --local",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Apply D1 schema without prompts",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 migrations apply doomgpt-db --local --yes",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Confirm local D1 migration",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; Write-Output 'y' | & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 migrations apply doomgpt-db --local",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "DoomGPT local preview",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run cf:dev -- --host 0.0.0.0",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "DoomGPT local no-auth preview",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run cf:dev -- --host 0.0.0.0",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build DoomGPT logo update",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Final DoomGPT styling build",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Apply billing migration locally",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; Write-Output 'y' | & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 migrations apply doomgpt-db --local",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build DoomGPT billing update",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Simulate exhausted trial locally",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 execute doomgpt-db --local --command \"UPDATE users SET trial_replies_used = 3 WHERE id = 'b5e3993d-08fb-4e25-91fd-bb53d62c0a9f'\"",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Set trial counter for check",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; $sql = \"UPDATE users SET trial_replies_used = 3 WHERE id = 'b5e3993d-08fb-4e25-91fd-bb53d62c0a9f'\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 execute doomgpt-db --local --command $sql",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Set trial for paywall check",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 execute doomgpt-db --local --file 'C:\\Users\\HP\\Desktop\\my app\\tmp-trial-check.sql'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Restore trial after check",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' d1 execute doomgpt-db --local --file 'C:\\Users\\HP\\Desktop\\my app\\tmp-trial-restore.sql'",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check Cloudflare authorization",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' whoami",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cloudflare Wrangler login",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' login",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cloudflare Wrangler login retry",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' login --callback-port 8977",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Cloudflare login default callback",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\wrangler\\bin\\wrangler.js' login",
+			"isBackground": true,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build prompt update",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install Android app tooling",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" install @capacitor/core @capacitor/cli @capacitor/android --no-audit --no-fund",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build Android web assets",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Add Android platform",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" 'C:\\Users\\HP\\Desktop\\my app\\node_modules\\@capacitor\\cli\\bin\\capacitor' add android",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Attempt Android debug APK build",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run android:apk",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install Android JDK 21",
+			"type": "shell",
+			"command": "winget install --id Microsoft.OpenJDK.21 --exact --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install portable JDK 17",
+			"type": "shell",
+			"command": "$ErrorActionPreference = 'Stop'; $home = Join-Path $env:LOCALAPPDATA 'Programs\\DoomGPT-JDK'; $archive = Join-Path $env:TEMP 'temurin-17-windows-x64.zip'; New-Item -ItemType Directory -Path $home -Force | Out-Null; Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse' -OutFile $archive; Expand-Archive -Path $archive -DestinationPath $home -Force; $jdk = Get-ChildItem $home -Directory | Select-Object -First 1; & (Join-Path $jdk.FullName 'bin\\java.exe') -version",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install portable JDK 17 retry",
+			"type": "shell",
+			"command": "$ErrorActionPreference = 'Stop'; $jdkRoot = Join-Path $env:LOCALAPPDATA 'Programs\\DoomGPT-JDK'; $archive = Join-Path $env:TEMP 'temurin-17-windows-x64.zip'; New-Item -ItemType Directory -Path $jdkRoot -Force | Out-Null; Invoke-WebRequest -Uri 'https://api.adoptium.net/v3/binary/latest/17/ga/windows/x64/jdk/hotspot/normal/eclipse' -OutFile $archive; Expand-Archive -Path $archive -DestinationPath $jdkRoot -Force; $jdk = Get-ChildItem $jdkRoot -Directory | Select-Object -First 1; & (Join-Path $jdk.FullName 'bin\\java.exe') -version",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Find Windows JDK package",
+			"type": "shell",
+			"command": "winget search OpenJDK --source winget --accept-source-agreements",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install Liberica JDK 21",
+			"type": "shell",
+			"command": "winget install --id BellSoft.LibericaJDK.21 --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Install portable Liberica JDK",
+			"type": "shell",
+			"command": "$ErrorActionPreference = 'Stop'; $jdkRoot = Join-Path $env:LOCALAPPDATA 'Programs\\DoomGPT-JDK'; $archive = Join-Path $env:TEMP 'liberica-jdk21.zip'; New-Item -ItemType Directory -Path $jdkRoot -Force | Out-Null; Invoke-WebRequest -Uri 'https://download.bell-sw.com/java/21.0.13.0.3+5/bellsoft-jdk21.0.13.0.3+5-windows-amd64.zip' -OutFile $archive; Expand-Archive -Path $archive -DestinationPath $jdkRoot -Force; $jdk = Get-ChildItem $jdkRoot -Directory | Select-Object -First 1; & (Join-Path $jdk.FullName 'bin\\java.exe') -version",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Build DoomGPT Android APK",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:JAVA_HOME = \"$env:LOCALAPPDATA\\Programs\\Microsoft\\jdk-17.0.10.7-hotspot\"; $env:Path = \"$nodeDir;$env:JAVA_HOME\\bin;$env:Path\"; $env:VITE_API_BASE_URL = 'https://doomgpt.domx28718.workers.dev'; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run android:apk",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Build DoomGPT Android APK (retry)",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:JAVA_HOME = Join-Path $env:LOCALAPPDATA 'Programs\\Microsoft\\jdk-17.0.10.7-hotspot'; $javaBin = Join-Path $env:JAVA_HOME 'bin'; $env:Path = \"$nodeDir;$javaBin;$env:Path\"; $env:VITE_API_BASE_URL = 'https://doomgpt.domx28718.workers.dev'; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run android:apk",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Install Android Studio for APK",
+			"type": "shell",
+			"command": "winget install --id Google.AndroidStudio --exact --source winget --scope user --accept-package-agreements --accept-source-agreements --disable-interactivity",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Find Android Studio package",
+			"type": "shell",
+			"command": "winget search --query \"Android Studio\" --source winget --accept-source-agreements",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Build DoomGPT PWA",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" run build",
+			"isBackground": false,
+			"problemMatcher": [],
+			"group": "build"
+		},
+		{
+			"label": "Check DoomGPT D1 Deployment",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\wrangler\\bin\\wrangler.js\" d1 list",
+			"isBackground": false,
+			"problemMatcher": []
+		},
+		{
+			"label": "Check DoomGPT Cloudflare Database",
+			"type": "shell",
+			"command": "$nodeDir = 'C:\\Users\\HP\\AppData\\Local\\Programs\\nodejs\\node-v24.20.0-win-x64'; $env:Path = \"$nodeDir;$env:Path\"; & \"$nodeDir\\node.exe\" \"$nodeDir\\node_modules\\npm\\bin\\npm-cli.js\" exec -- wrangler d1 list",
+			"isBackground": false,
+			"problemMatcher": []
+		}
+	]
+}
