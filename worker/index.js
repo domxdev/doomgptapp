@@ -76,7 +76,12 @@ async function isSafeContent(env, content, label = "content") {
     max_tokens: 32,
   });
 
-  const verdict = (typeof result?.response === "string" ? result.response : "")
+  const modelResponse = result?.response;
+  if (typeof modelResponse === "object" && modelResponse !== null && typeof modelResponse.safe === "boolean") {
+    return modelResponse.safe;
+  }
+
+  const verdict = (typeof modelResponse === "string" ? modelResponse : "")
     .trim()
     .split(/\s+/, 1)[0]
     .toLowerCase();
