@@ -15,6 +15,7 @@ const SUGGESTIONS = [
 ];
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}/api${path}`, {
@@ -60,22 +61,71 @@ function App() {
   const [billingError, setBillingError] = useState("");
   const [billingNotice, setBillingNotice] = useState("");
   const [copiedId, setCopiedId] = useState("");
+  const [offlineMode, setOfflineMode] = useState(!navigator.onLine);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
 
   useEffect(() => {
+    const cachedEmail = localStorage.getItem(CACHED_ACCOUNT_KEY);
+    if (!navigator.onLine) {
+      if (cachedEmail) setUser({ email: cachedEmail, offline: true });
+      setCheckingSession(false);
+      return;
+    }
+
     api("/auth/me").then(({ user: currentUser }) => {
-      if (currentUser) setUser(currentUser);
-    }).catch(() => {}).finally(() => setCheckingSession(false));
+      if (currentUser) {
+        setUser(currentUser);
+        localStorage.setItem(CACHED_ACCOUNT_KEY, currentUser.email);
+      } else {
+        localStorage.removeItem(CACHED_ACCOUNT_KEY);
+      }
+    }).catch((error) => {
+      if (cachedEmail && (!navigator.onLine || error instanceof TypeError)) {
+        setUser({ email: cachedEmail, offline: true });
+        setOfflineMode(true);
+      }
+    }).finally(() => setCheckingSession(false));
   }, []);
 
   useEffect(() => {
-    if (!user) return;
+    function handleOffline() {
+      setOfflineMode(true);
+    }
+
+    function handleOnline() {
+      if (!user?.offline) {
+        setOfflineMode(false);
+        return;
+      }
+
+      api("/auth/me").then(({ user: currentUser }) => {
+        if (currentUser) {
+          setUser(currentUser);
+          localStorage.setItem(CACHED_ACCOUNT_KEY, currentUser.email);
+        } else {
+          setUser(null);
+          localStorage.removeItem(CACHED_ACCOUNT_KEY);
+        }
+        setOfflineMode(false);
+      }).catch(() => setOfflineMode(true));
+    }
+
+    window.addEventListener("offline", handleOffline);
+    window.addEventListener("online", handleOnline);
+    return () => {
+      window.removeEventListener("offline", handleOffline);
+      window.removeEventListener("online", handleOnline);
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!user || user.offline) return;
     api("/chats").then(({ chats: savedChats }) => setChats(savedChats)).catch((error) => setChatError(error.message));
   }, [user]);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user || user.offline) return;
     let active = true;
     api("/billing/status").then(({ billing: status }) => {
       if (active) setBilling(status);
@@ -121,6 +171,8 @@ function App() {
         body: JSON.stringify({ email, password }),
       });
       setUser(authenticatedUser);
+      localStorage.setItem(CACHED_ACCOUNT_KEY, authenticatedUser.email);
+      setOfflineMode(false);
       setPassword("");
     } catch (error) {
       setAuthError(error.message);
@@ -200,6 +252,7 @@ function App() {
 
   async function signOut() {
     await api("/auth/logout", { method: "POST" }).catch(() => {});
+    localStorage.removeItem(CACHED_ACCOUNT_KEY);
     setUser(null);
     setChats([]);
     setBilling(null);
@@ -283,7 +336,7 @@ function App() {
           {!filteredChats.length && <p className="history-empty">{search ? "No matching chats" : "Your conversations will appear here"}</p>}
         </nav>
         <div className="sidebar-bottom">
-          <div className="service-note"><span className="pulse-dot" /><span>ALL SYSTEMS OPERATIONAL</span></div>
+          <div className={`service-note ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /><span>{offlineMode ? "OFFLINE · SYNC PAUSED" : "ALL SYSTEMS OPERATIONAL"}</span></div>
           <div className="profile-wrap">
             <button className="profile-button" onClick={() => setMenuOpen(!menuOpen)}>
               <span className="avatar">{user.email.slice(0, 1).toUpperCase()}</span>
@@ -298,7 +351,7 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
-          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className="topbar-label"><span className="pulse-dot" /> PRIVATE SESSION</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
         </header>
 
         <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
@@ -321,8 +374,8 @@ function App() {
         <div className="composer-dock">
           {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
           <form className="composer" onSubmit={sendMessage}>
-            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder="Ask about ethical cybersecurity..." rows={1} maxLength={8000} aria-label="Message DoomGPT" />
-            <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
+            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
+            <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
           </form>
           <div className="composer-footer"><span><kbd>Enter</kbd> to send <span className="footer-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span><span className="powered-label">DOOMGPT <span>×</span> CLOUDFLARE</span></div>
         </div>

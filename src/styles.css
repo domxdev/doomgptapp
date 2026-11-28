@@ -99,6 +99,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .history-empty { color: #777270; padding: 5px 6px; font-size: 11px; line-height: 1.6; }
 .sidebar-bottom { margin-top: auto; }
 .service-note { display: flex; align-items: center; gap: 8px; padding: 13px 6px; color: #777270; font-size: 8px; border-bottom: 1px solid #2b2928; }
+.service-note.offline { color: #c9a16c; }
+.service-note.offline .pulse-dot, .topbar-label.offline .pulse-dot { background: #c9a16c; box-shadow: 0 0 8px rgba(201,161,108,.5); }
 .pulse-dot { width: 5px; height: 5px; background: #8eba75; box-shadow: 0 0 8px #638950; }
 .profile-wrap { position: relative; padding-top: 9px; }
 .profile-button { width: 100%; display: flex; align-items: center; gap: 9px; border: 0; border-radius: 4px; background: none; padding: 7px 5px; text-align: left; cursor: pointer; }
@@ -123,6 +125,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .api-provider { display: flex; align-items: center; gap: 8px; padding: 7px 8px; color: #e5e2e0; font: 500 12px var(--display); }
 .model-spark { display: grid; place-items: center; color: var(--red); }
 .topbar-label { display: flex; gap: 8px; align-items: center; font: 9px var(--mono); color: #837d7b; }
+.topbar-label.offline { color: #c9a16c; }
 .topbar-label .pulse-dot { background: #c85c54; box-shadow: 0 0 8px #c34a42; }
 .topbar-help { width: 30px; height: 30px; }
 .conversation-area { position: relative; z-index: 1; min-height: 0; flex: 1; overflow-y: auto; display: flex; align-items: safe center; justify-content: center; }
