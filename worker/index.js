@@ -386,17 +386,6 @@ async function handleApi(request, env) {
     }
     const usedTrialReply = Number(entitlement.paidUntil || 0) <= Math.floor(Date.now() / 1000);
 
-    try {
-      if (!(await isSafeContent(env, prompt))) {
-        if (usedTrialReply) await releaseTrialReply(env, user.id);
-        return json({ error: "This request could not be processed." }, 400);
-      }
-    } catch (error) {
-      if (usedTrialReply) await releaseTrialReply(env, user.id);
-      console.error("Content review is unavailable:", error);
-      return json({ error: "DoomGPT is temporarily unavailable. Please try again shortly." }, 503);
-    }
-
     if (!chat) {
       chatId = crypto.randomUUID();
       chat = { id: chatId, title: prompt.slice(0, 64) || "New chat" };
@@ -416,11 +405,6 @@ async function handleApi(request, env) {
 
     try {
       const answer = await callDoomGPT(messages);
-      if (!(await isSafeContent(env, answer))) {
-        await env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(userMessageId).run();
-        if (usedTrialReply) await releaseTrialReply(env, user.id);
-        return json({ error: "This request could not be completed." }, 502);
-      }
 
       const assistantMessageId = crypto.randomUUID();
       await env.DB.prepare("INSERT INTO messages (id, chat_id, role, content) VALUES (?, ?, 'assistant', ?)")

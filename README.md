@@ -1,6 +1,6 @@
 # DoomGPT
 
-DoomGPT is a Cloudflare-hosted ethical cybersecurity learning app. It teaches defensive security and authorized penetration testing, with hands-on guidance limited to systems the learner owns, has permission to assess, or intentionally vulnerable labs. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. The Worker checks prompts and replies with Cloudflare Llama Guard before sending or displaying them. New accounts get five successful AI replies in each rolling 7-day period; each period starts with the first reply. A verified Paystack payment of NGN 12,000 adds 30 days of access.
+DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. New accounts get five successful AI replies in each rolling 7-day period; each period starts with the first reply. A verified Paystack payment of NGN 12,000 adds 30 days of access.
 
 ## Run locally
 
@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted ethical cybersecurity learning app. It teaches de
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt-db --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Llama Guard uses your Cloudflare account, including during local development, and may incur usage charges. The chat API is configured in `worker/index.js`: it tries `https://doomgpt-api.domx28718.workers.dev` first, then `https://ai.doomgpt1.workers.dev` if the primary is unavailable. Each endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
+The chat API is configured in `worker/index.js`: it tries `https://doomgpt-api.domx28718.workers.dev` first, then `https://ai.doomgpt1.workers.dev` if the primary is unavailable. Each endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
 
 ## Android APK
 
@@ -35,4 +35,4 @@ For local Paystack test payments, create an ignored `.dev.vars` file with `PAYST
 3. Configure `PAYSTACK_SECRET_KEY` with `npx wrangler secret put PAYSTACK_SECRET_KEY`.
 4. Deploy with `npm run deploy`.
 
-The Workers AI binding is used for Llama Guard safety checks; no AI API key is needed for that binding. The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, a server-enforced trial, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.
+The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, a server-enforced trial, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.
