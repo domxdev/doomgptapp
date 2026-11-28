@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted ethical cybersecurity learning app. It teaches de
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt-db --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Llama Guard uses your Cloudflare account, including during local development, and may incur usage charges. The chat API is configured in `worker/index.js` and uses `https://doomgpt-api.domx28718.workers.dev`. It expects `{ "prompt": "..." }` and returns `{ "response": "..." }`.
+Llama Guard uses your Cloudflare account, including during local development, and may incur usage charges. The chat API is configured in `worker/index.js`: it tries `https://doomgpt-api.domx28718.workers.dev` first, then `https://ai.doomgpt1.workers.dev` if the primary is unavailable. Each endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
 
 ## Android APK
 

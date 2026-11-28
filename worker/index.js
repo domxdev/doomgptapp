@@ -10,6 +10,7 @@ const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 
 const CHAT_API_URLS = [
   "https://doomgpt-api.domx28718.workers.dev",
+  "https://ai.doomgpt1.workers.dev",
 ];
 
 const SYSTEM_PROMPT = `You are DoomGPT, an ethical cybersecurity and penetration-testing tutor.
