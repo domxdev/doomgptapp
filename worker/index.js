@@ -75,20 +75,6 @@ function randomHex(length = 32) {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(length)));
 }
 
-as
-  const verdict = result?.response;
-  if (typeof verdict === "object" && verdict !== null && typeof verdict.safe === "boolean") {
-    return verdict.safe;
-  }
-  if (typeof verdict !== "string") {
-    throw new Error("Content review returned no classification.");
-  }
-  const classification = verdict.trim().match(/^(?:\*{1,2})?\s*(safe|unsafe)\b/i)?.[1];
-  if (!classification) {
-    throw new Error("Content review returned an invalid classification.");
-  }
-  return classification.toLowerCase() === "safe";
-}
 
 async function getBillingStatus(env, userId) {
   const account = await env.DB.prepare(
