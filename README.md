@@ -19,6 +19,24 @@ Install Android Studio with its Android SDK, and install the JDK version require
 
 Open DoomGPT online once to cache the app shell and install its service worker. You can then install it from your browser's install option and reopen the dashboard offline after signing in at least once. Offline mode keeps only the last account email on this device to reopen the dashboard; sign-in, chat, billing, and conversation sync still require a connection. Conversation contents and credentials are not stored for offline use.
 
+## Local lab browser
+
+The browser companion opens a separate Playwright Chromium window on your device. You control the browser; DoomGPT only reads page text and will not click or type. Navigation and page requests are restricted to the exact HTTP origin you enter, which must be `localhost`, `127.0.0.1`, or `::1`. Page text is shared with DoomGPT only after you choose **Read page** and **Use page text in next reply**; it is sent for one reply and is not stored as a separate chat message.
+
+1. Install the project dependencies, then install Playwright's browser once with `npx.cmd playwright install chromium`.
+2. Start the DoomGPT app locally with `npm run cf:dev`.
+3. In a second terminal, run `npm run browser:companion`. Keep this terminal open; it prints a temporary companion token.
+4. In DoomGPT, select **Lab Browser**, paste the token, and open a local lab URL such as `http://localhost:3000`.
+
+The companion listens only on `127.0.0.1`. Your browser may ask permission for DoomGPT to connect to the local companion. For a deployed DoomGPT page, allow its exact origin when starting the companion, for example:
+
+```powershell
+$env:DOOMGPT_ALLOWED_ORIGINS = "https://your-doomgpt-app.example"
+npm run browser:companion
+```
+
+Never share the companion token. It is held in the app tab's memory and changes each time the companion restarts. This first version only supports local lab pages; it does not automate third-party websites or run terminal commands.
+
 PowerShell example:
 
 ```powershell

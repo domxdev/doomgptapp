@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowUp, Check, CircleHelp, Copy, Ellipsis, LogOut,
+  ArrowUp, Check, CircleHelp, Copy, Ellipsis, Globe, LogOut,
   Menu, MessageSquare, Moon, Search, Settings2, ShieldCheck, Sparkles,
   SquarePen, Trash2, X,
 } from "lucide-react";
@@ -16,6 +16,8 @@ const SUGGESTIONS = [
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
+const BROWSER_COMPANION_URL = "http://127.0.0.1:4317";
+const MAX_LOCAL_PAGE_CONTEXT = 4000;
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}/api${path}`, {
@@ -29,6 +31,26 @@ async function api(path, options = {}) {
     error.data = data;
     throw error;
   }
+  return data;
+}
+
+async function browserCompanionApi(path, token, options = {}) {
+  let response;
+  try {
+    response = await fetch(`${BROWSER_COMPANION_URL}${path}`, {
+      ...options,
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+        ...options.headers,
+      },
+    });
+  } catch (error) {
+    if (!(error instanceof TypeError)) throw error;
+    throw new Error("Cannot connect to the local companion. Start it and allow this app's exact origin.");
+  }
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Could not reach the local browser companion.");
   return data;
 }
 
@@ -60,6 +82,13 @@ function App() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [billingError, setBillingError] = useState("");
   const [billingNotice, setBillingNotice] = useState("");
+  const [browserOpen, setBrowserOpen] = useState(false);
+  const [browserCompanionToken, setBrowserCompanionToken] = useState("");
+  const [browserUrl, setBrowserUrl] = useState("");
+  const [browserPage, setBrowserPage] = useState(null);
+  const [browserContext, setBrowserContext] = useState("");
+  const [browserLoading, setBrowserLoading] = useState(false);
+  const [browserError, setBrowserError] = useState("");
   const [copiedId, setCopiedId] = useState("");
   const [offlineMode, setOfflineMode] = useState(!navigator.onLine);
   const bottomRef = useRef(null);
@@ -185,6 +214,7 @@ function App() {
     setActiveChatId(null);
     setMessages([]);
     setChatError("");
+    setBrowserContext("");
     setInput("");
     setSidebarOpen(false);
     inputRef.current?.focus();
@@ -194,6 +224,7 @@ function App() {
     setActiveChatId(chatId);
     setMessages([]);
     setChatError("");
+    setBrowserContext("");
     setSidebarOpen(false);
     try {
       const data = await api(`/chats/${chatId}`);
@@ -215,11 +246,12 @@ function App() {
     try {
       const result = await api("/chat", {
         method: "POST",
-        body: JSON.stringify({ chatId: activeChatId, message: text }),
+        body: JSON.stringify({ chatId: activeChatId, message: text, localPageContext: browserContext }),
       });
       setActiveChatId(result.chat.id);
       setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
       setBilling(result.billing);
+      setBrowserContext("");
       setChats((current) => [
         result.chat,
         ...current.filter((chat) => chat.id !== result.chat.id),
@@ -271,6 +303,58 @@ function App() {
     } finally {
       setCheckoutLoading(false);
     }
+  }
+
+  async function openLocalLab() {
+    setBrowserLoading(true);
+    setBrowserError("");
+    try {
+      const { page } = await browserCompanionApi("/api/open", browserCompanionToken, {
+        method: "POST",
+        body: JSON.stringify({ url: browserUrl }),
+      });
+      setBrowserPage(page);
+    } catch (error) {
+      setBrowserError(error.message);
+    } finally {
+      setBrowserLoading(false);
+    }
+  }
+
+  async function readLocalLabPage() {
+    setBrowserLoading(true);
+    setBrowserError("");
+    try {
+      const { page } = await browserCompanionApi("/api/page", browserCompanionToken);
+      setBrowserPage(page);
+    } catch (error) {
+      setBrowserError(error.message);
+    } finally {
+      setBrowserLoading(false);
+    }
+  }
+
+  async function closeLocalLab() {
+    setBrowserLoading(true);
+    setBrowserError("");
+    try {
+      await browserCompanionApi("/api/close", browserCompanionToken, { method: "POST" });
+      setBrowserPage(null);
+    } catch (error) {
+      setBrowserError(error.message);
+    } finally {
+      setBrowserLoading(false);
+    }
+  }
+
+  function attachLocalPage() {
+    const text = browserPage?.text?.slice(0, MAX_LOCAL_PAGE_CONTEXT) || "";
+    if (!text) {
+      setBrowserError("There is no readable page text to attach.");
+      return;
+    }
+    setBrowserContext(text);
+    setBrowserOpen(false);
   }
 
   async function copyMessage(message) {
@@ -351,7 +435,7 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
-          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+          <div className="topbar-right"><button className="browser-open-button" onClick={() => { setBrowserError(""); setBrowserOpen(true); }}><Globe size={14} /><span>LAB BROWSER</span></button>{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
         </header>
 
         <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
@@ -373,6 +457,7 @@ function App() {
 
         <div className="composer-dock">
           {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
+          {browserContext && <div className="browser-context-chip"><span><Globe size={13} /> LOCAL PAGE CONTEXT ATTACHED</span><button onClick={() => setBrowserContext("")} aria-label="Remove local page context"><X size={14} /></button></div>}
           <form className="composer" onSubmit={sendMessage}>
             <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
             <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
@@ -381,6 +466,8 @@ function App() {
         </div>
         <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
       </main>
+
+      {browserOpen && <div className="modal-backdrop" onClick={() => setBrowserOpen(false)}><section className="browser-modal" role="dialog" aria-modal="true" aria-labelledby="browser-title" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">LOCAL COMPANION</span><h2 id="browser-title">Lab browser</h2></div><button className="icon-button" aria-label="Close lab browser" onClick={() => setBrowserOpen(false)}><X size={18} /></button></div><p className="browser-safety-note">Opens an isolated browser on this device. DoomGPT does not click or type in pages. Only HTTP pages on localhost or loopback addresses are allowed.</p><label className="browser-field-label" htmlFor="browser-companion-token">COMPANION TOKEN</label><input id="browser-companion-token" className="browser-field" type="password" autoComplete="off" placeholder="Copy from the companion terminal" value={browserCompanionToken} onChange={(event) => setBrowserCompanionToken(event.target.value)} /><label className="browser-field-label" htmlFor="browser-local-url">LOCAL LAB URL</label><input id="browser-local-url" className="browser-field" type="url" placeholder="http://localhost:3000" value={browserUrl} onChange={(event) => setBrowserUrl(event.target.value)} />{browserError && <p className="billing-error">{browserError}</p>}<div className="browser-actions"><button className="upgrade-submit" onClick={openLocalLab} disabled={browserLoading || !browserUrl.trim() || !browserCompanionToken.trim()}>{browserLoading ? "Working..." : "Open lab page"}<Globe size={15} /></button><button className="browser-secondary" onClick={readLocalLabPage} disabled={browserLoading || !browserCompanionToken.trim()}>Read page</button><button className="browser-secondary" onClick={closeLocalLab} disabled={browserLoading || !browserCompanionToken.trim()}>Close browser</button></div>{browserPage && <div className="browser-page"><div><strong>{browserPage.title || "Untitled page"}</strong><small>{browserPage.url}</small></div><pre>{browserPage.text || "No readable page text."}</pre><button className="browser-secondary browser-attach" onClick={attachLocalPage}>Use page text in next reply</button><small className="browser-disclosure">Only the first {MAX_LOCAL_PAGE_CONTEXT.toLocaleString()} characters are sent to DoomGPT for one reply. Page text is not stored as a separate chat message.</small></div>}<p className="browser-footnote">Run <code>npm run browser:companion</code> in a second terminal. The token stays in this tab’s memory and is never saved.</p></section></div>}
 
       {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">PREFERENCES</span><h2>Settings</h2></div><button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div><div className="settings-row"><div><strong>AI provider</strong><small>Responses powered by your connected API</small></div><span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span></div>      <div className="settings-row"><div><strong>Plan</strong><small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small></div><button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button></div><div className="settings-row"><div><strong>Appearance</strong><small>DoomGPT's dark workspace</small></div><span className="appearance-tag"><Moon size={14} /> Dark</span></div><div className="settings-account"><span>ACCOUNT</span><p>{user.email}</p><button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button></div></section></div>}
 
