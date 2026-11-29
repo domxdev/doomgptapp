@@ -4,7 +4,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 
 ## Run locally
 
-1. Install Node.js 20 or newer, then run `npm install`.
+1. Install Node.js 22.13 or newer, then run `npm install`.
 2. Sign in to Cloudflare with `npx wrangler login`.
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
@@ -19,13 +19,9 @@ Install Android Studio with its Android SDK, and install the JDK version require
 
 Open DoomGPT online once to cache the app shell and install its service worker. You can then install it from your browser's install option and reopen the dashboard offline after signing in at least once. Offline mode keeps only the last account email on this device to reopen the dashboard; sign-in, chat, billing, and conversation sync still require a connection. Conversation contents and credentials are not stored for offline use.
 
-## Cloud browser
+## Document attachments
 
-DoomGPT uses Cloudflare Browser Run to create a remote Chromium session. The browser runs on Cloudflare, not on your computer, and the app shows a screenshot of its current page. No local browser installation, companion process, or token is needed. The app keeps one browser session per signed-in user; close it when finished. Idle sessions expire after 10 minutes. Browser time and Workers AI usage may count toward Cloudflare account limits or charges.
-
-The Worker uses the `BROWSER` binding in `wrangler.jsonc` and stores session ownership in D1. For local development, sign in with Wrangler, apply migrations with `npx wrangler d1 migrations apply doomgpt --local`, and run `npm run cf:dev`; local development connects to the configured remote Browser Run and Workers AI bindings. In the app, open **Cloud Browser**, choose a public HTTPS starting site, accept the data/usage notice, then describe the task. DoomGPT proposes one navigation, click, or text-entry action at a time; each requires your approval.
-
-Page text, control labels, cleaned link URLs, and the task are sent to Cloudflare Workers AI only after consent. Avoid sensitive pages and tasks that require sign-in. Direct navigation to insecure or local/private destinations is blocked. The browser has no terminal or file access, and password, payment, and one-time-code fields cannot be filled. This is for ordinary personal browsing, not security testing or large-scale scraping.
+Attach up to five PDF, Word (`.doc`/`.docx`), text (`.txt`), RTF, or ODT files with the paperclip button in chat. Each file must be 10 MB or smaller, and extracted text is limited to 40,000 characters per message. Text is extracted in your browser and sent with that reply to the DoomGPT API; file contents are not saved to chat history. Scanned PDFs without selectable text may not be readable. Do not attach sensitive documents.
 
 PowerShell example:
 

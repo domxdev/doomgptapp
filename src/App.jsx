@@ -2,10 +2,17 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowUp, Check, CircleHelp, Copy, Ellipsis, Globe, LogOut,
-  Menu, MessageSquare, Moon, Search, Settings2, ShieldCheck, Sparkles,
+  ArrowUp, Check, CircleHelp, Copy, Ellipsis, FileText, LogOut,
+  Menu, MessageSquare, Moon, Paperclip, Search, Settings2, ShieldCheck, Sparkles,
   SquarePen, Trash2, X,
 } from "lucide-react";
+import {
+  extractDocumentText,
+  getDocumentExtension,
+  MAX_DOCUMENT_COUNT,
+  MAX_DOCUMENT_SIZE,
+  MAX_DOCUMENT_TEXT_LENGTH,
+} from "./documents.js";
 
 const SUGGESTIONS = [
   { title: "Start a learning path", detail: "Build an ethical hacking roadmap" },
@@ -16,8 +23,6 @@ const SUGGESTIONS = [
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
-const MAX_BROWSER_PAGE_CONTEXT = 4000;
-const MAX_BROWSER_AGENT_STEPS = 8;
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}/api${path}`, {
@@ -32,27 +37,6 @@ async function api(path, options = {}) {
     throw error;
   }
   return data;
-}
-
-function describeBrowserAction(action, page) {
-  if (action.name === "navigate") return `Navigate to ${action.url}`;
-  if (action.name === "read_page") return "Read the current page and visible controls";
-  const element = page?.elements?.find((item) => item.id === action.id);
-  const label = element?.label || `${element?.tag || "page"} control ${action.id}`;
-  if (action.name === "click_element") return `Click ${label}`;
-  if (action.name === "fill_element") return `Enter “${action.value}” into ${label}`;
-  return "Unknown browser action";
-}
-
-function cleanBrowserUrl(value) {
-  try {
-    const url = new URL(value);
-    url.search = "";
-    url.hash = "";
-    return url.toString();
-  } catch {
-    return "";
-  }
 }
 
 function BrandMark({ className }) {
@@ -83,27 +67,13 @@ function App() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [billingError, setBillingError] = useState("");
   const [billingNotice, setBillingNotice] = useState("");
-  const [browserOpen, setBrowserOpen] = useState(false);
-  const [browserSessionId, setBrowserSessionId] = useState("");
-  const [browserUrl, setBrowserUrl] = useState("https://www.youtube.com");
-  const [browserPage, setBrowserPage] = useState(null);
-  const [browserContext, setBrowserContext] = useState("");
-  const [browserLoading, setBrowserLoading] = useState(false);
-  const [browserError, setBrowserError] = useState("");
-  const [browserTask, setBrowserTask] = useState("");
-  const [browserAgentConsent, setBrowserAgentConsent] = useState(false);
-  const [browserAgentActive, setBrowserAgentActive] = useState(false);
-  const [browserAgentBusy, setBrowserAgentBusy] = useState(false);
-  const [browserAgentPending, setBrowserAgentPending] = useState(null);
-  const [browserAgentHistory, setBrowserAgentHistory] = useState([]);
-  const [browserAgentSteps, setBrowserAgentSteps] = useState(0);
-  const [browserAgentResult, setBrowserAgentResult] = useState("");
-  const [browserAgentError, setBrowserAgentError] = useState("");
+  const [documents, setDocuments] = useState([]);
+  const [documentProcessing, setDocumentProcessing] = useState(false);
   const [copiedId, setCopiedId] = useState("");
   const [offlineMode, setOfflineMode] = useState(!navigator.onLine);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
-  const browserAgentRunId = useRef(0);
+  const documentInputRef = useRef(null);
 
   useEffect(() => {
     const cachedEmail = localStorage.getItem(CACHED_ACCOUNT_KEY);
@@ -225,7 +195,7 @@ function App() {
     setActiveChatId(null);
     setMessages([]);
     setChatError("");
-    setBrowserContext("");
+    setDocuments([]);
     setInput("");
     setSidebarOpen(false);
     inputRef.current?.focus();
@@ -235,7 +205,7 @@ function App() {
     setActiveChatId(chatId);
     setMessages([]);
     setChatError("");
-    setBrowserContext("");
+    setDocuments([]);
     setSidebarOpen(false);
     try {
       const data = await api(`/chats/${chatId}`);
@@ -248,21 +218,38 @@ function App() {
   async function sendMessage(event) {
     event?.preventDefault();
     const text = input.trim();
-    if (!text || sending) return;
+    if ((!text && !documents.length) || sending || documentProcessing) return;
+    const prompt = text || `Please summarize the attached document${documents.length === 1 ? "" : "s"}.`;
+    const documentNames = documents.map(({ name }) => name.replace(/[\r\n]/g, " ").slice(0, 255));
+    const messageContent = documents.length
+      ? `${prompt}\n\n[Attached documents: ${documentNames.join(", ")}]`
+      : prompt;
+    const attachedDocuments = documents.map(({ name, text: documentText }) => ({
+      name,
+      text: documentText,
+    }));
     const previousMessages = messages;
-    setMessages((current) => [...current, { id: `pending-${Date.now()}`, role: "user", content: text }]);
+    setMessages((current) => [...current, {
+      id: `pending-${Date.now()}`,
+      role: "user",
+      content: messageContent,
+    }]);
     setInput("");
     setSending(true);
     setChatError("");
     try {
       const result = await api("/chat", {
         method: "POST",
-        body: JSON.stringify({ chatId: activeChatId, message: text, localPageContext: browserContext }),
+        body: JSON.stringify({
+          chatId: activeChatId,
+          message: prompt,
+          documents: attachedDocuments,
+        }),
       });
       setActiveChatId(result.chat.id);
       setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
       setBilling(result.billing);
-      setBrowserContext("");
+      setDocuments([]);
       setChats((current) => [
         result.chat,
         ...current.filter((chat) => chat.id !== result.chat.id),
@@ -283,6 +270,73 @@ function App() {
     }
   }
 
+  async function addDocuments(event) {
+    const files = Array.from(event.currentTarget.files || []);
+    event.currentTarget.value = "";
+    if (!files.length || sending || documentProcessing) return;
+
+    const remainingSlots = MAX_DOCUMENT_COUNT - documents.length;
+    if (remainingSlots <= 0) {
+      setChatError(`You can attach up to ${MAX_DOCUMENT_COUNT} documents per message.`);
+      return;
+    }
+
+    setDocumentProcessing(true);
+    setChatError("");
+    const addedDocuments = [];
+    const errors = [];
+    let remainingTextLength = MAX_DOCUMENT_TEXT_LENGTH
+      - documents.reduce((total, document) => total + document.text.length, 0);
+
+    if (files.length > remainingSlots) {
+      errors.push(`Only ${remainingSlots} more document${remainingSlots === 1 ? "" : "s"} can be attached.`);
+    }
+
+    try {
+      for (const file of files.slice(0, remainingSlots)) {
+        if (!getDocumentExtension(file.name)) {
+          errors.push(`${file.name}: choose a supported document file.`);
+          continue;
+        }
+        if (file.size > MAX_DOCUMENT_SIZE) {
+          errors.push(`${file.name}: documents must be 10 MB or smaller.`);
+          continue;
+        }
+        if (remainingTextLength <= 0) {
+          errors.push("The extracted text limit for this message has been reached.");
+          break;
+        }
+        try {
+          const extractedText = await extractDocumentText(file);
+          const truncated = extractedText.length > remainingTextLength;
+          const text = extractedText.slice(0, remainingTextLength);
+          addedDocuments.push({
+            id: crypto.randomUUID(),
+            name: file.name,
+            text,
+            truncated,
+          });
+          remainingTextLength -= text.length;
+          if (truncated) {
+            errors.push(`${file.name}: text was shortened to fit the message limit.`);
+          }
+        } catch (error) {
+          console.error(`Could not extract text from ${file.name}.`, error);
+          errors.push(`${file.name}: ${error.message || "could not be read."}`);
+        }
+      }
+      setDocuments((current) => [...current, ...addedDocuments]);
+      if (errors.length) setChatError(errors.join(" "));
+    } finally {
+      setDocumentProcessing(false);
+    }
+  }
+
+  function removeDocument(documentId) {
+    setDocuments((current) => current.filter((document) => document.id !== documentId));
+    setChatError("");
+  }
+
   async function deleteChat(chatId) {
     try {
       await api(`/chats/${chatId}`, { method: "DELETE" });
@@ -294,20 +348,6 @@ function App() {
   }
 
   async function signOut() {
-    stopBrowserAgent("Signed out.");
-    if (browserSessionId) {
-      try {
-        await api("/browser-agent/close", {
-          method: "POST",
-          body: JSON.stringify({ sessionId: browserSessionId }),
-        });
-      } catch (error) {
-        console.error("Could not close the Cloudflare browser session during sign-out.", error);
-      }
-    }
-    setBrowserSessionId("");
-    setBrowserPage(null);
-    setBrowserAgentConsent(false);
     await api("/auth/logout", { method: "POST" }).catch(() => {});
     localStorage.removeItem(CACHED_ACCOUNT_KEY);
     setUser(null);
@@ -328,181 +368,6 @@ function App() {
     } finally {
       setCheckoutLoading(false);
     }
-  }
-
-  async function openCloudBrowser() {
-    setBrowserLoading(true);
-    setBrowserError("");
-    try {
-      const { page, sessionId } = await api("/browser-agent/open", {
-        method: "POST",
-        body: JSON.stringify({ url: browserUrl, consent: browserAgentConsent }),
-      });
-      setBrowserSessionId(sessionId);
-      setBrowserPage(page);
-      setBrowserAgentPending(null);
-      setBrowserAgentResult("");
-    } catch (error) {
-      setBrowserError(error.message);
-    } finally {
-      setBrowserLoading(false);
-    }
-  }
-
-  async function readCloudBrowserPage() {
-    if (!browserSessionId) return;
-    setBrowserLoading(true);
-    setBrowserError("");
-    try {
-      const { page } = await api("/browser-agent/page", {
-        method: "POST",
-        body: JSON.stringify({ sessionId: browserSessionId }),
-      });
-      setBrowserPage(page);
-    } catch (error) {
-      setBrowserError(error.message);
-    } finally {
-      setBrowserLoading(false);
-    }
-  }
-
-  async function closeCloudBrowser() {
-    stopBrowserAgent("Browser session closed.");
-    if (!browserSessionId) {
-      setBrowserPage(null);
-      return;
-    }
-    setBrowserLoading(true);
-    setBrowserError("");
-    try {
-      await api("/browser-agent/close", {
-        method: "POST",
-        body: JSON.stringify({ sessionId: browserSessionId }),
-      });
-      setBrowserSessionId("");
-      setBrowserPage(null);
-    } catch (error) {
-      setBrowserError(error.message);
-    } finally {
-      setBrowserLoading(false);
-    }
-  }
-
-  async function requestBrowserAgentStep(runId, task, history) {
-    setBrowserAgentBusy(true);
-    setBrowserAgentError("");
-    try {
-      const result = await api("/browser-agent/step", {
-        method: "POST",
-        body: JSON.stringify({
-          sessionId: browserSessionId,
-          task,
-          history,
-          consent: browserAgentConsent,
-        }),
-      });
-      if (runId !== browserAgentRunId.current) return;
-      if (result.page) setBrowserPage(result.page);
-      if (result.action?.name === "finish") {
-        setBrowserAgentResult(result.action.summary);
-        setBrowserAgentActive(false);
-        setBrowserAgentPending(null);
-        return;
-      }
-      if (result.action) {
-        setBrowserAgentPending({ ...result.action, proposalId: result.proposalId });
-        return;
-      }
-      if (result.done) {
-        setBrowserAgentResult(result.done);
-        setBrowserAgentActive(false);
-        return;
-      }
-      throw new Error("The browser assistant returned no action.");
-    } catch (error) {
-      if (runId === browserAgentRunId.current) {
-        setBrowserAgentError(error.message);
-        setBrowserAgentActive(false);
-        setBrowserAgentPending(null);
-      }
-    } finally {
-      if (runId === browserAgentRunId.current) setBrowserAgentBusy(false);
-    }
-  }
-
-  async function startBrowserAgent() {
-    if (!browserSessionId || !browserPage || !browserAgentConsent || !browserTask.trim() || browserAgentActive) return;
-    const runId = browserAgentRunId.current + 1;
-    browserAgentRunId.current = runId;
-    setBrowserAgentActive(true);
-    setBrowserAgentBusy(true);
-    setBrowserAgentPending(null);
-    setBrowserAgentHistory([]);
-    setBrowserAgentSteps(0);
-    setBrowserAgentResult("");
-    setBrowserAgentError("");
-    await requestBrowserAgentStep(runId, browserTask.trim(), []);
-  }
-
-  async function approveBrowserAction() {
-    if (!browserAgentPending || browserAgentBusy || !browserAgentActive) return;
-    const action = browserAgentPending;
-    const runId = browserAgentRunId.current;
-    const task = browserTask.trim();
-    const nextStep = browserAgentSteps + 1;
-    setBrowserAgentBusy(true);
-    setBrowserAgentError("");
-    try {
-      const { page } = await api("/browser-agent/action", {
-        method: "POST",
-        body: JSON.stringify({ sessionId: browserSessionId, proposalId: action.proposalId }),
-      });
-      if (runId !== browserAgentRunId.current) return;
-      setBrowserPage(page);
-      const history = [
-        ...browserAgentHistory,
-        `${action.name} approved; current page is "${page.title}" at ${cleanBrowserUrl(page.url)}.`,
-      ].slice(-6);
-      setBrowserAgentHistory(history);
-      setBrowserAgentSteps(nextStep);
-      setBrowserAgentPending(null);
-      if (nextStep >= MAX_BROWSER_AGENT_STEPS) {
-        setBrowserAgentActive(false);
-        setBrowserAgentResult(`Stopped after ${MAX_BROWSER_AGENT_STEPS} approved browser actions. Start a new task to continue.`);
-        return;
-      }
-      await requestBrowserAgentStep(runId, task, history);
-    } catch (error) {
-      if (runId === browserAgentRunId.current) {
-        setBrowserAgentError(error.message);
-        setBrowserAgentActive(false);
-        setBrowserAgentPending(null);
-      }
-    } finally {
-      if (runId === browserAgentRunId.current) setBrowserAgentBusy(false);
-    }
-  }
-
-  function stopBrowserAgent(message = "Stopped. No pending action was run.") {
-    browserAgentRunId.current += 1;
-    setBrowserAgentActive(false);
-    setBrowserAgentBusy(false);
-    setBrowserAgentPending(null);
-    setBrowserAgentResult(message);
-  }
-
-  function rejectBrowserAction() {
-    stopBrowserAgent("Stopped before the proposed action was run.");
-  }
-
-  function attachBrowserPage() {
-    const text = browserPage?.text?.slice(0, MAX_BROWSER_PAGE_CONTEXT) || "";
-    if (!text) {
-      setBrowserError("There is no readable page text to attach.");
-      return;
-    }
-    setBrowserContext(text);
-    setBrowserOpen(false);
   }
 
   async function copyMessage(message) {
@@ -583,7 +448,7 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
-          <div className="topbar-right"><button className="browser-open-button" onClick={() => { setBrowserError(""); setBrowserOpen(true); }}><Globe size={14} /><span>CLOUD BROWSER</span></button>{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
         </header>
 
         <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
@@ -605,69 +470,30 @@ function App() {
 
         <div className="composer-dock">
           {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
-          {browserContext && <div className="browser-context-chip"><span><Globe size={13} /> BROWSER PAGE CONTEXT ATTACHED</span><button onClick={() => setBrowserContext("")} aria-label="Remove browser page context"><X size={14} /></button></div>}
+          {(documents.length > 0 || documentProcessing) && <div className="document-attachments" aria-live="polite">
+            {documents.map((document) => <div className="document-chip" key={document.id}>
+              <FileText size={13} />
+              <span title={document.name}>{document.name}{document.truncated ? " · shortened" : ""}</span>
+              <button type="button" onClick={() => removeDocument(document.id)} disabled={sending || documentProcessing} aria-label={`Remove ${document.name}`}><X size={13} /></button>
+            </div>)}
+            {documentProcessing && <small className="document-disclosure">Reading document text…</small>}
+            {documents.length > 0 && <small className="document-disclosure">Extracted text is sent with this reply and is not saved as a file. Scanned PDFs may not be readable.</small>}
+          </div>}
           <form className="composer" onSubmit={sendMessage}>
             <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
-            <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
+            <div className="composer-tools">
+              <span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span>
+              <div className="composer-actions">
+                <input ref={documentInputRef} className="document-input" type="file" accept=".pdf,.doc,.docx,.txt,.rtf,.odt" multiple onChange={addDocuments} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
+                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach document" title="Attach document"><Paperclip size={16} /></button>
+                <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || sending || documentProcessing || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button>
+              </div>
+            </div>
           </form>
           <div className="composer-footer"><span><kbd>Enter</kbd> to send <span className="footer-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span><span className="powered-label">DOOMGPT <span>×</span> CLOUDFLARE</span></div>
         </div>
         <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
       </main>
-
-      {browserOpen && <div className="modal-backdrop" onClick={() => setBrowserOpen(false)}>
-        <section className="browser-modal" role="dialog" aria-modal="true" aria-labelledby="browser-title" onClick={(event) => event.stopPropagation()}>
-          <div className="settings-title">
-            <div><span className="auth-kicker">CLOUD BROWSER</span><h2 id="browser-title">Personal browser</h2></div>
-            <button className="icon-button" aria-label="Close browser agent" onClick={() => setBrowserOpen(false)}><X size={18} /></button>
-          </div>
-          <p className="browser-safety-note">This browser runs remotely on Cloudflare, not on this device. DoomGPT can propose navigation, clicks, and ordinary text entry; you approve every action. Sign-in and sensitive entry are not supported. No terminal or file access.</p>
-          <label className="browser-field-label" htmlFor="browser-cloud-url">STARTING WEBSITE (HTTPS)</label>
-          <input id="browser-cloud-url" className="browser-field" type="url" placeholder="https://www.youtube.com" value={browserUrl} onChange={(event) => setBrowserUrl(event.target.value)} />
-          <label className="browser-consent">
-            <input type="checkbox" checked={browserAgentConsent} onChange={(event) => setBrowserAgentConsent(event.target.checked)} disabled={browserAgentActive || browserAgentBusy} />
-            I understand Cloudflare browser usage may incur charges. When I start a task, the task, visible page text, control labels, and cleaned links are sent to Cloudflare Workers AI. I will avoid sensitive pages and tasks that require sign-in.
-          </label>
-          {browserError && <p className="billing-error">{browserError}</p>}
-          <div className="browser-actions">
-            <button className="upgrade-submit" onClick={openCloudBrowser} disabled={browserLoading || browserAgentActive || browserAgentBusy || !browserUrl.trim() || !browserAgentConsent}>
-              {browserLoading ? "Opening..." : browserSessionId ? "Restart browser" : "Open cloud browser"}<Globe size={15} />
-            </button>
-            <button className="browser-secondary" onClick={readCloudBrowserPage} disabled={browserLoading || browserAgentBusy || !browserSessionId}>Refresh page</button>
-            <button className="browser-secondary" onClick={closeCloudBrowser} disabled={browserLoading || browserAgentBusy || !browserSessionId}>Close browser</button>
-          </div>
-          {browserPage && <div className="browser-page">
-            <div><strong>{browserPage.title || "Untitled page"}</strong><small>{browserPage.url}</small></div>
-            {browserPage.screenshot && <img className="browser-preview" src={browserPage.screenshot} alt="Current screenshot of the remote browser" />}
-            <pre>{browserPage.text || "No readable page text."}</pre>
-            <button className="browser-secondary browser-attach" onClick={attachBrowserPage}>Use page text in next reply</button>
-            <small className="browser-disclosure">Only the first {MAX_BROWSER_PAGE_CONTEXT.toLocaleString()} characters are attached for one reply. Page text is not stored as a separate chat message.</small>
-            <section className="browser-agent">
-              <h3>Ask DoomGPT to do a task</h3>
-              <textarea className="browser-task-input" maxLength={2000} placeholder="Example: Search YouTube for ..." value={browserTask} onChange={(event) => setBrowserTask(event.target.value)} disabled={browserAgentActive} />
-              <div className="browser-actions">
-                <button className="upgrade-submit" onClick={startBrowserAgent} disabled={!browserSessionId || !browserAgentConsent || !browserTask.trim() || browserAgentActive || browserAgentBusy}>
-                  {browserAgentBusy ? "Thinking..." : "Start task"}<ArrowUp size={15} />
-                </button>
-                {browserAgentActive && <button className="browser-secondary" onClick={() => stopBrowserAgent()}>Stop task</button>}
-              </div>
-              {browserAgentError && <p className="billing-error">{browserAgentError}</p>}
-              {browserAgentPending && <div className="browser-agent-proposal" aria-live="polite">
-                <span>PROPOSED ACTION {browserAgentSteps + 1}/{MAX_BROWSER_AGENT_STEPS}</span>
-                <p>{describeBrowserAction(browserAgentPending, browserPage)}</p>
-                <small>Review the browser screenshot before approving. Every click and text entry needs your approval.</small>
-                <div className="browser-actions">
-                  <button className="upgrade-submit" onClick={approveBrowserAction} disabled={browserAgentBusy}>Approve &amp; run<Check size={15} /></button>
-                  <button className="browser-secondary" onClick={rejectBrowserAction} disabled={browserAgentBusy}>Reject &amp; stop</button>
-                </div>
-              </div>}
-              {browserAgentResult && <p className="browser-agent-result">{browserAgentResult}</p>}
-              {browserAgentHistory.length > 0 && <small className="browser-disclosure">Approved actions: {browserAgentHistory.length} · {browserAgentSteps} of {MAX_BROWSER_AGENT_STEPS} used</small>}
-            </section>
-          </div>}
-          <p className="browser-footnote">Remote sessions close after 10 minutes idle. Close the browser when you are finished.</p>
-        </section>
-      </div>}
 
       {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">PREFERENCES</span><h2>Settings</h2></div><button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div><div className="settings-row"><div><strong>AI provider</strong><small>Responses powered by your connected API</small></div><span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span></div>      <div className="settings-row"><div><strong>Plan</strong><small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small></div><button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button></div><div className="settings-row"><div><strong>Appearance</strong><small>DoomGPT's dark workspace</small></div><span className="appearance-tag"><Moon size={14} /> Dark</span></div><div className="settings-account"><span>ACCOUNT</span><p>{user.email}</p><button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button></div></section></div>}
 
