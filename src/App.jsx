@@ -7,8 +7,7 @@ import {
   SquarePen, Trash2, X,
 } from "lucide-react";
 import {
-  extractDocumentText,
-  getDocumentExtension,
+  extractFileContext,
   MAX_DOCUMENT_COUNT,
   MAX_DOCUMENT_SIZE,
   MAX_DOCUMENT_TEXT_LENGTH,
@@ -219,10 +218,10 @@ function App() {
     event?.preventDefault();
     const text = input.trim();
     if ((!text && !documents.length) || sending || documentProcessing) return;
-    const prompt = text || `Please summarize the attached document${documents.length === 1 ? "" : "s"}.`;
+    const prompt = text || `Please summarize the attached file${documents.length === 1 ? "" : "s"}.`;
     const documentNames = documents.map(({ name }) => name.replace(/[\r\n]/g, " ").slice(0, 255));
     const messageContent = documents.length
-      ? `${prompt}\n\n[Attached documents: ${documentNames.join(", ")}]`
+      ? `${prompt}\n\n[Attached files: ${documentNames.join(", ")}]`
       : prompt;
     const attachedDocuments = documents.map(({ name, text: documentText }) => ({
       name,
@@ -270,14 +269,14 @@ function App() {
     }
   }
 
-  async function addDocuments(event) {
+  async function addFiles(event) {
     const files = Array.from(event.currentTarget.files || []);
     event.currentTarget.value = "";
     if (!files.length || sending || documentProcessing) return;
 
     const remainingSlots = MAX_DOCUMENT_COUNT - documents.length;
     if (remainingSlots <= 0) {
-      setChatError(`You can attach up to ${MAX_DOCUMENT_COUNT} documents per message.`);
+      setChatError(`You can attach up to ${MAX_DOCUMENT_COUNT} files per message.`);
       return;
     }
 
@@ -289,39 +288,36 @@ function App() {
       - documents.reduce((total, document) => total + document.text.length, 0);
 
     if (files.length > remainingSlots) {
-      errors.push(`Only ${remainingSlots} more document${remainingSlots === 1 ? "" : "s"} can be attached.`);
+      errors.push(`Only ${remainingSlots} more file${remainingSlots === 1 ? "" : "s"} can be attached.`);
     }
 
     try {
       for (const file of files.slice(0, remainingSlots)) {
-        if (!getDocumentExtension(file.name)) {
-          errors.push(`${file.name}: choose a supported document file.`);
-          continue;
-        }
         if (file.size > MAX_DOCUMENT_SIZE) {
-          errors.push(`${file.name}: documents must be 10 MB or smaller.`);
+          errors.push(`${file.name}: files must be 10 MB or smaller.`);
           continue;
         }
         if (remainingTextLength <= 0) {
-          errors.push("The extracted text limit for this message has been reached.");
+          errors.push("The file context limit for this message has been reached.");
           break;
         }
         try {
-          const extractedText = await extractDocumentText(file);
-          const truncated = extractedText.length > remainingTextLength;
-          const text = extractedText.slice(0, remainingTextLength);
+          const extracted = await extractFileContext(file);
+          const truncated = extracted.text.length > remainingTextLength;
+          const text = extracted.text.slice(0, remainingTextLength);
           addedDocuments.push({
             id: crypto.randomUUID(),
             name: file.name,
             text,
+            binary: extracted.binary,
             truncated,
           });
           remainingTextLength -= text.length;
           if (truncated) {
-            errors.push(`${file.name}: text was shortened to fit the message limit.`);
+            errors.push(`${file.name}: content was shortened to fit the message limit.`);
           }
         } catch (error) {
-          console.error(`Could not extract text from ${file.name}.`, error);
+          console.error(`Could not read ${file.name}.`, error);
           errors.push(`${file.name}: ${error.message || "could not be read."}`);
         }
       }
@@ -332,7 +328,7 @@ function App() {
     }
   }
 
-  function removeDocument(documentId) {
+  function removeFile(documentId) {
     setDocuments((current) => current.filter((document) => document.id !== documentId));
     setChatError("");
   }
@@ -473,19 +469,19 @@ function App() {
           {(documents.length > 0 || documentProcessing) && <div className="document-attachments" aria-live="polite">
             {documents.map((document) => <div className="document-chip" key={document.id}>
               <FileText size={13} />
-              <span title={document.name}>{document.name}{document.truncated ? " · shortened" : ""}</span>
-              <button type="button" onClick={() => removeDocument(document.id)} disabled={sending || documentProcessing} aria-label={`Remove ${document.name}`}><X size={13} /></button>
+              <span title={document.name}>{document.name}{document.binary ? " · metadata only" : document.truncated ? " · shortened" : ""}</span>
+              <button type="button" onClick={() => removeFile(document.id)} disabled={sending || documentProcessing} aria-label={`Remove ${document.name}`}><X size={13} /></button>
             </div>)}
-            {documentProcessing && <small className="document-disclosure">Reading document text…</small>}
-            {documents.length > 0 && <small className="document-disclosure">Extracted text is sent with this reply and is not saved as a file. Scanned PDFs may not be readable.</small>}
+            {documentProcessing && <small className="document-disclosure">Reading files…</small>}
+            {documents.length > 0 && <small className="document-disclosure">Readable text is sent with this reply. Binary files are not uploaded or analyzed; only their name, type, and size are sent. File contents are not saved to chat history.</small>}
           </div>}
           <form className="composer" onSubmit={sendMessage}>
             <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
             <div className="composer-tools">
               <span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span>
               <div className="composer-actions">
-                <input ref={documentInputRef} className="document-input" type="file" accept=".pdf,.doc,.docx,.txt,.rtf,.odt" multiple onChange={addDocuments} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
-                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach document" title="Attach document"><Paperclip size={16} /></button>
+                <input ref={documentInputRef} className="document-input" type="file" multiple onChange={addFiles} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
+                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach file" title="Attach file"><Paperclip size={16} /></button>
                 <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || sending || documentProcessing || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button>
               </div>
             </div>

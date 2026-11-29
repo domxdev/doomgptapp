@@ -8,7 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 0.0.0.0",
     "cf:dev": "vite dev",
-    "test:documents": "node --test worker/documents.test.js",
+    "test:documents": "node --test worker/documents.test.js src/file-content.test.js",
     "deploy": "npm run build && wrangler deploy",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",

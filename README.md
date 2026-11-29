@@ -19,9 +19,9 @@ Install Android Studio with its Android SDK, and install the JDK version require
 
 Open DoomGPT online once to cache the app shell and install its service worker. You can then install it from your browser's install option and reopen the dashboard offline after signing in at least once. Offline mode keeps only the last account email on this device to reopen the dashboard; sign-in, chat, billing, and conversation sync still require a connection. Conversation contents and credentials are not stored for offline use.
 
-## Document attachments
+## File attachments
 
-Attach up to five PDF, Word (`.doc`/`.docx`), text (`.txt`), RTF, or ODT files with the paperclip button in chat. Each file must be 10 MB or smaller, and extracted text is limited to 40,000 characters per message. Text is extracted in your browser and sent with that reply to the DoomGPT API; file contents are not saved to chat history. Scanned PDFs without selectable text may not be readable. Do not attach sensitive documents.
+Attach up to five files of any type with the paperclip button in chat. Each file must be 10 MB or smaller, and file context is limited to 40,000 characters per message. Readable text—including code, HTML, and JavaScript—is read in your browser and sent with that reply to the DoomGPT API. Opaque binary files are not uploaded or analyzed; only their filename, MIME type, and size are sent. File contents are not saved to chat history. Scanned PDFs without selectable text may not be readable. Do not attach sensitive files.
 
 PowerShell example:
 
