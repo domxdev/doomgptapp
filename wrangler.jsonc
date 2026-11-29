@@ -17,6 +17,11 @@
     }
   ],
   "ai": {
-    "binding": "AI"
+    "binding": "AI",
+    "remote": true
+  },
+  "browser": {
+    "binding": "BROWSER",
+    "remote": true
   }
 }

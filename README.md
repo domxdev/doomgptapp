@@ -6,7 +6,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 
 1. Install Node.js 20 or newer, then run `npm install`.
 2. Sign in to Cloudflare with `npx wrangler login`.
-3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt-db --local`.
+3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
 The chat API is configured in `worker/index.js`: it tries `https://doomgpt-api.domx28718.workers.dev` first, then `https://ai.doomgpt1.workers.dev` if the primary is unavailable. Each endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
@@ -19,23 +19,13 @@ Install Android Studio with its Android SDK, and install the JDK version require
 
 Open DoomGPT online once to cache the app shell and install its service worker. You can then install it from your browser's install option and reopen the dashboard offline after signing in at least once. Offline mode keeps only the last account email on this device to reopen the dashboard; sign-in, chat, billing, and conversation sync still require a connection. Conversation contents and credentials are not stored for offline use.
 
-## Personal browser companion
+## Cloud browser
 
-The local companion opens a separate Playwright Chromium window. DoomGPT can propose navigation, clicks, and ordinary text entry, but every action requires your approval. The browser has no terminal or file access; downloads and local/private network destinations are blocked. Password, payment, and one-time-code fields cannot be filled by the agent. Page text, visible controls, cleaned link URLs, and your task are sent to Cloudflare Workers AI after you consent; avoid sensitive pages. Cloudflare Workers AI usage may incur charges.
+DoomGPT uses Cloudflare Browser Run to create a remote Chromium session. The browser runs on Cloudflare, not on your computer, and the app shows a screenshot of its current page. No local browser installation, companion process, or token is needed. The app keeps one browser session per signed-in user; close it when finished. Idle sessions expire after 10 minutes. Browser time and Workers AI usage may count toward Cloudflare account limits or charges.
 
-1. Install dependencies, then install Playwright's browser once with `npx.cmd playwright install chromium`.
-2. Start the DoomGPT app locally with `npm.cmd run cf:dev`.
-3. In a second terminal, run `npm.cmd run browser:companion`. Keep it open; it prints a temporary companion token.
-4. In DoomGPT, select **Lab Browser**, paste the token, open a public HTTPS page, check the data-sharing consent, and enter a task.
+The Worker uses the `BROWSER` binding in `wrangler.jsonc` and stores session ownership in D1. For local development, sign in with Wrangler, apply migrations with `npx wrangler d1 migrations apply doomgpt --local`, and run `npm run cf:dev`; local development connects to the configured remote Browser Run and Workers AI bindings. In the app, open **Cloud Browser**, choose a public HTTPS starting site, accept the data/usage notice, then describe the task. DoomGPT proposes one navigation, click, or text-entry action at a time; each requires your approval.
 
-The companion listens only on `127.0.0.1`. Your browser may ask permission for DoomGPT to connect to the local companion. For a deployed DoomGPT page, allow its exact origin when starting the companion, for example:
-
-```powershell
-$env:DOOMGPT_ALLOWED_ORIGINS = "https://your-doomgpt-app.example"
-npm run browser:companion
-```
-
-Never share the companion token. It is held in the app tab's memory and changes each time the companion restarts. This version is for ordinary personal browsing only; it is not for security testing or automating actions on third-party systems.
+Page text, control labels, cleaned link URLs, and the task are sent to Cloudflare Workers AI only after consent. Avoid sensitive pages and tasks that require sign-in. Direct navigation to insecure or local/private destinations is blocked. The browser has no terminal or file access, and password, payment, and one-time-code fields cannot be filled. This is for ordinary personal browsing, not security testing or large-scale scraping.
 
 PowerShell example:
 

@@ -16,8 +16,7 @@ const SUGGESTIONS = [
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
-const BROWSER_COMPANION_URL = "http://127.0.0.1:4317";
-const MAX_LOCAL_PAGE_CONTEXT = 4000;
+const MAX_BROWSER_PAGE_CONTEXT = 4000;
 const MAX_BROWSER_AGENT_STEPS = 8;
 
 async function api(path, options = {}) {
@@ -35,26 +34,6 @@ async function api(path, options = {}) {
   return data;
 }
 
-async function browserCompanionApi(path, token, options = {}) {
-  let response;
-  try {
-    response = await fetch(`${BROWSER_COMPANION_URL}${path}`, {
-      ...options,
-      headers: {
-        Authorization: `Bearer ${token}`,
-        "Content-Type": "application/json",
-        ...options.headers,
-      },
-    });
-  } catch (error) {
-    if (!(error instanceof TypeError)) throw error;
-    throw new Error("Cannot connect to the local companion. Start it and allow this app's exact origin.");
-  }
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Could not reach the local browser companion.");
-  return data;
-}
-
 function describeBrowserAction(action, page) {
   if (action.name === "navigate") return `Navigate to ${action.url}`;
   if (action.name === "read_page") return "Read the current page and visible controls";
@@ -65,23 +44,15 @@ function describeBrowserAction(action, page) {
   return "Unknown browser action";
 }
 
-function browserAgentSnapshot(page) {
-  if (!page) return null;
-  const cleanUrl = (value) => {
-    try {
-      const url = new URL(value);
-      url.search = "";
-      url.hash = "";
-      return url.toString();
-    } catch {
-      return "";
-    }
-  };
-  return {
-    ...page,
-    url: cleanUrl(page.url),
-    elements: page.elements.map((element) => ({ ...element, href: cleanUrl(element.href) })),
-  };
+function cleanBrowserUrl(value) {
+  try {
+    const url = new URL(value);
+    url.search = "";
+    url.hash = "";
+    return url.toString();
+  } catch {
+    return "";
+  }
 }
 
 function BrandMark({ className }) {
@@ -113,8 +84,8 @@ function App() {
   const [billingError, setBillingError] = useState("");
   const [billingNotice, setBillingNotice] = useState("");
   const [browserOpen, setBrowserOpen] = useState(false);
-  const [browserCompanionToken, setBrowserCompanionToken] = useState("");
-  const [browserUrl, setBrowserUrl] = useState("");
+  const [browserSessionId, setBrowserSessionId] = useState("");
+  const [browserUrl, setBrowserUrl] = useState("https://www.youtube.com");
   const [browserPage, setBrowserPage] = useState(null);
   const [browserContext, setBrowserContext] = useState("");
   const [browserLoading, setBrowserLoading] = useState(false);
@@ -324,7 +295,18 @@ function App() {
 
   async function signOut() {
     stopBrowserAgent("Signed out.");
-    setBrowserCompanionToken("");
+    if (browserSessionId) {
+      try {
+        await api("/browser-agent/close", {
+          method: "POST",
+          body: JSON.stringify({ sessionId: browserSessionId }),
+        });
+      } catch (error) {
+        console.error("Could not close the Cloudflare browser session during sign-out.", error);
+      }
+    }
+    setBrowserSessionId("");
+    setBrowserPage(null);
     setBrowserAgentConsent(false);
     await api("/auth/logout", { method: "POST" }).catch(() => {});
     localStorage.removeItem(CACHED_ACCOUNT_KEY);
@@ -348,13 +330,33 @@ function App() {
     }
   }
 
-  async function openLocalLab() {
+  async function openCloudBrowser() {
     setBrowserLoading(true);
     setBrowserError("");
     try {
-      const { page } = await browserCompanionApi("/api/open", browserCompanionToken, {
+      const { page, sessionId } = await api("/browser-agent/open", {
         method: "POST",
-        body: JSON.stringify({ url: browserUrl }),
+        body: JSON.stringify({ url: browserUrl, consent: browserAgentConsent }),
+      });
+      setBrowserSessionId(sessionId);
+      setBrowserPage(page);
+      setBrowserAgentPending(null);
+      setBrowserAgentResult("");
+    } catch (error) {
+      setBrowserError(error.message);
+    } finally {
+      setBrowserLoading(false);
+    }
+  }
+
+  async function readCloudBrowserPage() {
+    if (!browserSessionId) return;
+    setBrowserLoading(true);
+    setBrowserError("");
+    try {
+      const { page } = await api("/browser-agent/page", {
+        method: "POST",
+        body: JSON.stringify({ sessionId: browserSessionId }),
       });
       setBrowserPage(page);
     } catch (error) {
@@ -364,25 +366,20 @@ function App() {
     }
   }
 
-  async function readLocalLabPage() {
-    setBrowserLoading(true);
-    setBrowserError("");
-    try {
-      const { page } = await browserCompanionApi("/api/page", browserCompanionToken);
-      setBrowserPage(page);
-    } catch (error) {
-      setBrowserError(error.message);
-    } finally {
-      setBrowserLoading(false);
-    }
-  }
-
-  async function closeLocalLab() {
+  async function closeCloudBrowser() {
     stopBrowserAgent("Browser session closed.");
+    if (!browserSessionId) {
+      setBrowserPage(null);
+      return;
+    }
     setBrowserLoading(true);
     setBrowserError("");
     try {
-      await browserCompanionApi("/api/close", browserCompanionToken, { method: "POST" });
+      await api("/browser-agent/close", {
+        method: "POST",
+        body: JSON.stringify({ sessionId: browserSessionId }),
+      });
+      setBrowserSessionId("");
       setBrowserPage(null);
     } catch (error) {
       setBrowserError(error.message);
@@ -391,15 +388,21 @@ function App() {
     }
   }
 
-  async function requestBrowserAgentStep(runId, task, page, history) {
+  async function requestBrowserAgentStep(runId, task, history) {
     setBrowserAgentBusy(true);
     setBrowserAgentError("");
     try {
       const result = await api("/browser-agent/step", {
         method: "POST",
-        body: JSON.stringify({ task, page: browserAgentSnapshot(page), history }),
+        body: JSON.stringify({
+          sessionId: browserSessionId,
+          task,
+          history,
+          consent: browserAgentConsent,
+        }),
       });
       if (runId !== browserAgentRunId.current) return;
+      if (result.page) setBrowserPage(result.page);
       if (result.action?.name === "finish") {
         setBrowserAgentResult(result.action.summary);
         setBrowserAgentActive(false);
@@ -407,7 +410,7 @@ function App() {
         return;
       }
       if (result.action) {
-        setBrowserAgentPending(result.action);
+        setBrowserAgentPending({ ...result.action, proposalId: result.proposalId });
         return;
       }
       if (result.done) {
@@ -428,7 +431,7 @@ function App() {
   }
 
   async function startBrowserAgent() {
-    if (!browserPage || !browserAgentConsent || !browserTask.trim() || browserAgentActive) return;
+    if (!browserSessionId || !browserPage || !browserAgentConsent || !browserTask.trim() || browserAgentActive) return;
     const runId = browserAgentRunId.current + 1;
     browserAgentRunId.current = runId;
     setBrowserAgentActive(true);
@@ -438,7 +441,7 @@ function App() {
     setBrowserAgentSteps(0);
     setBrowserAgentResult("");
     setBrowserAgentError("");
-    await requestBrowserAgentStep(runId, browserTask.trim(), browserPage, []);
+    await requestBrowserAgentStep(runId, browserTask.trim(), []);
   }
 
   async function approveBrowserAction() {
@@ -447,22 +450,18 @@ function App() {
     const runId = browserAgentRunId.current;
     const task = browserTask.trim();
     const nextStep = browserAgentSteps + 1;
-    const element = browserPage?.elements?.find((item) => item.id === action.id);
-    const approvedAction = ["click_element", "fill_element"].includes(action.name)
-      ? { ...action, expectedLabel: element?.label || "", expectedHref: element?.href || "" }
-      : action;
     setBrowserAgentBusy(true);
     setBrowserAgentError("");
     try {
-      const { page } = await browserCompanionApi("/api/action", browserCompanionToken, {
+      const { page } = await api("/browser-agent/action", {
         method: "POST",
-        body: JSON.stringify({ action: approvedAction }),
+        body: JSON.stringify({ sessionId: browserSessionId, proposalId: action.proposalId }),
       });
       if (runId !== browserAgentRunId.current) return;
       setBrowserPage(page);
       const history = [
         ...browserAgentHistory,
-        `${action.name} approved; current page is "${page.title}" at ${browserAgentSnapshot(page).url}.`,
+        `${action.name} approved; current page is "${page.title}" at ${cleanBrowserUrl(page.url)}.`,
       ].slice(-6);
       setBrowserAgentHistory(history);
       setBrowserAgentSteps(nextStep);
@@ -472,7 +471,7 @@ function App() {
         setBrowserAgentResult(`Stopped after ${MAX_BROWSER_AGENT_STEPS} approved browser actions. Start a new task to continue.`);
         return;
       }
-      await requestBrowserAgentStep(runId, task, page, history);
+      await requestBrowserAgentStep(runId, task, history);
     } catch (error) {
       if (runId === browserAgentRunId.current) {
         setBrowserAgentError(error.message);
@@ -496,8 +495,8 @@ function App() {
     stopBrowserAgent("Stopped before the proposed action was run.");
   }
 
-  function attachLocalPage() {
-    const text = browserPage?.text?.slice(0, MAX_LOCAL_PAGE_CONTEXT) || "";
+  function attachBrowserPage() {
+    const text = browserPage?.text?.slice(0, MAX_BROWSER_PAGE_CONTEXT) || "";
     if (!text) {
       setBrowserError("There is no readable page text to attach.");
       return;
@@ -584,7 +583,7 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
-          <div className="topbar-right"><button className="browser-open-button" onClick={() => { setBrowserError(""); setBrowserOpen(true); }}><Globe size={14} /><span>LAB BROWSER</span></button>{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+          <div className="topbar-right"><button className="browser-open-button" onClick={() => { setBrowserError(""); setBrowserOpen(true); }}><Globe size={14} /><span>CLOUD BROWSER</span></button>{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
         </header>
 
         <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
@@ -606,7 +605,7 @@ function App() {
 
         <div className="composer-dock">
           {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
-          {browserContext && <div className="browser-context-chip"><span><Globe size={13} /> LOCAL PAGE CONTEXT ATTACHED</span><button onClick={() => setBrowserContext("")} aria-label="Remove local page context"><X size={14} /></button></div>}
+          {browserContext && <div className="browser-context-chip"><span><Globe size={13} /> BROWSER PAGE CONTEXT ATTACHED</span><button onClick={() => setBrowserContext("")} aria-label="Remove browser page context"><X size={14} /></button></div>}
           <form className="composer" onSubmit={sendMessage}>
             <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
             <div className="composer-tools"><span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span><button type="submit" className={`send-button ${input.trim() ? "ready" : ""}`} disabled={!input.trim() || sending || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button></div>
@@ -616,7 +615,59 @@ function App() {
         <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
       </main>
 
-      {browserOpen && <div className="modal-backdrop" onClick={() => setBrowserOpen(false)}><section className="browser-modal" role="dialog" aria-modal="true" aria-labelledby="browser-title" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">LOCAL COMPANION</span><h2 id="browser-title">Personal browser</h2></div><button className="icon-button" aria-label="Close browser agent" onClick={() => setBrowserOpen(false)}><X size={18} /></button></div><p className="browser-safety-note">Opens an isolated Chromium window on this device. DoomGPT can propose navigation, clicks, and ordinary text entry; you must approve every action. Downloads, local/private addresses, passwords, payment details, terminal, and file access are blocked.</p><label className="browser-field-label" htmlFor="browser-companion-token">COMPANION TOKEN</label><input id="browser-companion-token" className="browser-field" type="password" autoComplete="off" placeholder="Copy from the companion terminal" value={browserCompanionToken} onChange={(event) => setBrowserCompanionToken(event.target.value)} /><label className="browser-field-label" htmlFor="browser-local-url">STARTING WEBSITE (HTTPS)</label><input id="browser-local-url" className="browser-field" type="url" placeholder="https://example.com" value={browserUrl} onChange={(event) => setBrowserUrl(event.target.value)} />{browserError && <p className="billing-error">{browserError}</p>}<div className="browser-actions"><button className="upgrade-submit" onClick={openLocalLab} disabled={browserLoading || !browserUrl.trim() || !browserCompanionToken.trim()}>{browserLoading ? "Working..." : "Open browser"}<Globe size={15} /></button><button className="browser-secondary" onClick={readLocalLabPage} disabled={browserLoading || !browserCompanionToken.trim()}>Read page</button><button className="browser-secondary" onClick={closeLocalLab} disabled={browserLoading || !browserCompanionToken.trim()}>Close browser</button></div>{browserPage && <div className="browser-page"><div><strong>{browserPage.title || "Untitled page"}</strong><small>{browserPage.url}</small></div><pre>{browserPage.text || "No readable page text."}</pre><button className="browser-secondary browser-attach" onClick={attachLocalPage}>Use page text in next reply</button><small className="browser-disclosure">Only the first {MAX_LOCAL_PAGE_CONTEXT.toLocaleString()} characters are sent to DoomGPT for one reply. Page text is not stored as a separate chat message.</small><section className="browser-agent"><h3>Ask DoomGPT to do a task</h3><textarea className="browser-task-input" maxLength={2000} placeholder="Example: Find the opening hours on this public website." value={browserTask} onChange={(event) => setBrowserTask(event.target.value)} disabled={browserAgentActive} /><label className="browser-consent"><input type="checkbox" checked={browserAgentConsent} onChange={(event) => setBrowserAgentConsent(event.target.checked)} /> I understand the task, visible page text, control labels, and cleaned link URLs are sent to Cloudflare Workers AI. I will avoid sensitive pages and enter credentials or payment details myself.</label><div className="browser-actions"><button className="upgrade-submit" onClick={startBrowserAgent} disabled={!browserAgentConsent || !browserTask.trim() || browserAgentActive || browserAgentBusy}>{browserAgentBusy ? "Thinking..." : "Start task"}<ArrowUp size={15} /></button>{browserAgentActive && <button className="browser-secondary" onClick={() => stopBrowserAgent()}>Stop task</button>}</div>{browserAgentError && <p className="billing-error">{browserAgentError}</p>}{browserAgentPending && <div className="browser-agent-proposal" aria-live="polite"><span>PROPOSED ACTION {browserAgentSteps + 1}/{MAX_BROWSER_AGENT_STEPS}</span><p>{describeBrowserAction(browserAgentPending, browserPage)}</p><small>Review the browser window before approving. Every click and text entry needs your approval.</small><div className="browser-actions"><button className="upgrade-submit" onClick={approveBrowserAction} disabled={browserAgentBusy}>Approve &amp; run<Check size={15} /></button><button className="browser-secondary" onClick={rejectBrowserAction} disabled={browserAgentBusy}>Reject &amp; stop</button></div></div>}{browserAgentResult && <p className="browser-agent-result">{browserAgentResult}</p>}{browserAgentHistory.length > 0 && <small className="browser-disclosure">Approved actions: {browserAgentHistory.length} · {browserAgentSteps} of {MAX_BROWSER_AGENT_STEPS} used</small>}</section></div>}<p className="browser-footnote">Run <code>npm.cmd run browser:companion</code> in a second terminal. The token stays in this tab’s memory and is never saved.</p></section></div>}
+      {browserOpen && <div className="modal-backdrop" onClick={() => setBrowserOpen(false)}>
+        <section className="browser-modal" role="dialog" aria-modal="true" aria-labelledby="browser-title" onClick={(event) => event.stopPropagation()}>
+          <div className="settings-title">
+            <div><span className="auth-kicker">CLOUD BROWSER</span><h2 id="browser-title">Personal browser</h2></div>
+            <button className="icon-button" aria-label="Close browser agent" onClick={() => setBrowserOpen(false)}><X size={18} /></button>
+          </div>
+          <p className="browser-safety-note">This browser runs remotely on Cloudflare, not on this device. DoomGPT can propose navigation, clicks, and ordinary text entry; you approve every action. Sign-in and sensitive entry are not supported. No terminal or file access.</p>
+          <label className="browser-field-label" htmlFor="browser-cloud-url">STARTING WEBSITE (HTTPS)</label>
+          <input id="browser-cloud-url" className="browser-field" type="url" placeholder="https://www.youtube.com" value={browserUrl} onChange={(event) => setBrowserUrl(event.target.value)} />
+          <label className="browser-consent">
+            <input type="checkbox" checked={browserAgentConsent} onChange={(event) => setBrowserAgentConsent(event.target.checked)} disabled={browserAgentActive || browserAgentBusy} />
+            I understand Cloudflare browser usage may incur charges. When I start a task, the task, visible page text, control labels, and cleaned links are sent to Cloudflare Workers AI. I will avoid sensitive pages and tasks that require sign-in.
+          </label>
+          {browserError && <p className="billing-error">{browserError}</p>}
+          <div className="browser-actions">
+            <button className="upgrade-submit" onClick={openCloudBrowser} disabled={browserLoading || browserAgentActive || browserAgentBusy || !browserUrl.trim() || !browserAgentConsent}>
+              {browserLoading ? "Opening..." : browserSessionId ? "Restart browser" : "Open cloud browser"}<Globe size={15} />
+            </button>
+            <button className="browser-secondary" onClick={readCloudBrowserPage} disabled={browserLoading || browserAgentBusy || !browserSessionId}>Refresh page</button>
+            <button className="browser-secondary" onClick={closeCloudBrowser} disabled={browserLoading || browserAgentBusy || !browserSessionId}>Close browser</button>
+          </div>
+          {browserPage && <div className="browser-page">
+            <div><strong>{browserPage.title || "Untitled page"}</strong><small>{browserPage.url}</small></div>
+            {browserPage.screenshot && <img className="browser-preview" src={browserPage.screenshot} alt="Current screenshot of the remote browser" />}
+            <pre>{browserPage.text || "No readable page text."}</pre>
+            <button className="browser-secondary browser-attach" onClick={attachBrowserPage}>Use page text in next reply</button>
+            <small className="browser-disclosure">Only the first {MAX_BROWSER_PAGE_CONTEXT.toLocaleString()} characters are attached for one reply. Page text is not stored as a separate chat message.</small>
+            <section className="browser-agent">
+              <h3>Ask DoomGPT to do a task</h3>
+              <textarea className="browser-task-input" maxLength={2000} placeholder="Example: Search YouTube for ..." value={browserTask} onChange={(event) => setBrowserTask(event.target.value)} disabled={browserAgentActive} />
+              <div className="browser-actions">
+                <button className="upgrade-submit" onClick={startBrowserAgent} disabled={!browserSessionId || !browserAgentConsent || !browserTask.trim() || browserAgentActive || browserAgentBusy}>
+                  {browserAgentBusy ? "Thinking..." : "Start task"}<ArrowUp size={15} />
+                </button>
+                {browserAgentActive && <button className="browser-secondary" onClick={() => stopBrowserAgent()}>Stop task</button>}
+              </div>
+              {browserAgentError && <p className="billing-error">{browserAgentError}</p>}
+              {browserAgentPending && <div className="browser-agent-proposal" aria-live="polite">
+                <span>PROPOSED ACTION {browserAgentSteps + 1}/{MAX_BROWSER_AGENT_STEPS}</span>
+                <p>{describeBrowserAction(browserAgentPending, browserPage)}</p>
+                <small>Review the browser screenshot before approving. Every click and text entry needs your approval.</small>
+                <div className="browser-actions">
+                  <button className="upgrade-submit" onClick={approveBrowserAction} disabled={browserAgentBusy}>Approve &amp; run<Check size={15} /></button>
+                  <button className="browser-secondary" onClick={rejectBrowserAction} disabled={browserAgentBusy}>Reject &amp; stop</button>
+                </div>
+              </div>}
+              {browserAgentResult && <p className="browser-agent-result">{browserAgentResult}</p>}
+              {browserAgentHistory.length > 0 && <small className="browser-disclosure">Approved actions: {browserAgentHistory.length} · {browserAgentSteps} of {MAX_BROWSER_AGENT_STEPS} used</small>}
+            </section>
+          </div>}
+          <p className="browser-footnote">Remote sessions close after 10 minutes idle. Close the browser when you are finished.</p>
+        </section>
+      </div>}
 
       {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">PREFERENCES</span><h2>Settings</h2></div><button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div><div className="settings-row"><div><strong>AI provider</strong><small>Responses powered by your connected API</small></div><span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span></div>      <div className="settings-row"><div><strong>Plan</strong><small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small></div><button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button></div><div className="settings-row"><div><strong>Appearance</strong><small>DoomGPT's dark workspace</small></div><span className="appearance-tag"><Moon size={14} /> Dark</span></div><div className="settings-account"><span>ACCOUNT</span><p>{user.email}</p><button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button></div></section></div>}
 
