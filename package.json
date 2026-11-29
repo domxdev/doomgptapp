@@ -9,7 +9,7 @@
     "preview": "vite preview --host 0.0.0.0",
     "cf:dev": "vite dev",
     "browser:companion": "node browser-companion/index.js",
-    "test:browser-companion": "node --test browser-companion/index.test.js",
+    "test:browser-agent": "node --test browser-companion/index.test.js worker/index.test.js",
     "deploy": "npm run build && wrangler deploy",
     "android:sync": "npm run build && cap sync android",
     "android:apk": "npm run android:sync && cd android && gradlew.bat assembleDebug",

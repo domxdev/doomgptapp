@@ -238,6 +238,20 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .browser-page pre { max-height: 200px; overflow: auto; margin: 0; padding: 10px; border: 1px solid #302d2c; border-radius: 3px; color: #c5bfbc; background: #111; font: 10px/1.55 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .browser-attach { justify-self: start; }
 .browser-disclosure { color: #8c8582 !important; }
+.browser-agent { display: grid; gap: 10px; padding-top: 15px; border-top: 1px solid #302d2c; }
+.browser-agent h3 { margin: 0; color: #e4dfdc; font: 500 13px var(--display); }
+.browser-task-input { width: 100%; min-height: 76px; resize: vertical; padding: 9px 10px; border: 1px solid #403a38; border-radius: 3px; outline: 0; color: #e5e0dd; background: #111; font-size: 11px; line-height: 1.5; }
+.browser-task-input:focus { border-color: #9c3c36; }
+.browser-task-input:disabled { opacity: .7; }
+.browser-consent { display: flex; align-items: flex-start; gap: 8px; color: #aaa29f; font-size: 9px; line-height: 1.55; }
+.browser-consent input { flex: 0 0 auto; margin: 1px 0 0; accent-color: var(--red); }
+.browser-agent-proposal { display: grid; gap: 8px; padding: 12px; border: 1px solid #684139; border-radius: 3px; background: #261b19; }
+.browser-agent-proposal > span { color: #e58b83; font: 9px var(--mono); }
+.browser-agent-proposal p { margin: 0; color: #f0eeec; font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.browser-agent-proposal small { color: #a39b98; font-size: 9px; line-height: 1.5; }
+.browser-agent-result { margin: 0; padding: 9px 10px; border: 1px solid #3b4a32; border-radius: 3px; color: #bdd2a9; background: #1b2118; font-size: 10px; line-height: 1.55; }
+.browser-agent .browser-actions { grid-template-columns: minmax(0, 1fr) auto; }
+.browser-agent .browser-actions .upgrade-submit { grid-column: auto; }
 .browser-footnote { margin: 16px 0 0; color: #817976; font-size: 9px; line-height: 1.6; }
 .browser-footnote code { color: #c9a19c; font-family: var(--mono); }
 .browser-context-chip { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 0 7px; padding: 7px 10px; border: 1px solid #3b4a32; border-radius: 3px; color: #bdd2a9; background: #1b2118; font: 8px var(--mono); }
