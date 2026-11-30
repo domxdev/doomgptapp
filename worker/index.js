@@ -13,6 +13,7 @@ const CHAT_API_URLS = [
   "https://doomgpt-api.domx28718.workers.dev",
   "https://ai.doomgpt1.workers.dev",
 ];
+const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
 const SYSTEM_PROMPT = `...`;
 
@@ -134,11 +135,12 @@ function isSameOrigin(request) {
   }
 }
 
-async function callDoomGPT(messages, requestSignal) {
-  const prompt = [
+export async function callDoomGPT(messages, requestSignal, ai) {
+  const modelMessages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...messages,
-  ].map(({ role, content }) => {
+  ];
+  const prompt = modelMessages.map(({ role, content }) => {
     const speaker = role === "system" ? "Instructions" : role === "assistant" ? "DoomGPT" : "User";
     return `${speaker}:\n${content}`;
   }).join("\n\n");
@@ -167,14 +169,36 @@ async function callDoomGPT(messages, requestSignal) {
     } catch (error) {
       lastError = error;
       if (requestSignal.aborted) throw error;
-      if (typeof error.status === "number" && error.status < 500 && error.status !== 404 && error.status !== 429) {
-        throw error;
-      }
       if (index < CHAT_API_URLS.length - 1) {
         console.warn("DoomGPT API unavailable; trying the backup endpoint.", { apiUrl, status: error.status });
       }
     }
   }
+
+  if (ai) {
+    if (requestSignal.aborted) throw lastError;
+    try {
+      console.warn("DoomGPT API endpoints unavailable; trying Cloudflare Workers AI.", {
+        model: WORKERS_AI_MODEL,
+      });
+      const result = await ai.run(WORKERS_AI_MODEL, {
+        messages: modelMessages,
+        max_tokens: 1024,
+      });
+      if (requestSignal.aborted) throw new DOMException("Request aborted.", "AbortError");
+      const answer = typeof result?.response === "string" ? result.response.trim() : "";
+      if (!answer) throw new Error("Cloudflare Workers AI returned no reply.");
+      return answer;
+    } catch (error) {
+      if (requestSignal.aborted) throw error;
+      console.error("Cloudflare Workers AI fallback failed.", {
+        model: WORKERS_AI_MODEL,
+        error: error.message,
+      });
+      lastError = error;
+    }
+  }
+
   throw lastError || new Error("DoomGPT API endpoints are unavailable.");
 }
 
@@ -461,7 +485,7 @@ async function handleApi(request, env) {
     }
 
     try {
-      const answer = await callDoomGPT(modelMessages, request.signal);
+      const answer = await callDoomGPT(modelMessages, request.signal, env.AI);
       if (request.signal.aborted) throw new DOMException("Request aborted.", "AbortError");
 
       const assistantMessageId = crypto.randomUUID();
