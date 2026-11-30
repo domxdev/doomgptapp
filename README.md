@@ -27,6 +27,12 @@ Attach up to five files of any type with the paperclip button in chat. Each file
 
 Select **Listen · Orion** under an assistant reply to request MP3 audio from the Orion TTS service. Playback is on demand; the selected reply text is sent to the TTS service and the audio is not saved by DoomGPT.
 
+## Conversation controls
+
+Hold a text-only user message or select **Edit** to change it. Sending the edit replaces that turn and removes later messages; file-attached messages cannot be edited because file contents are not saved. Use **Regenerate** under the latest reply to request a new answer, or **Stop** while DoomGPT is generating to cancel it. Rename chats from the history list, and export a conversation as a Markdown file with the download button.
+
+Choose **Light** or **Dark** in Settings to switch the workspace theme. The preference is saved on the current device.
+
 PowerShell example:
 
 ```powershell

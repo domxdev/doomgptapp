@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowUp, Check, CircleHelp, Copy, Ellipsis, FileText, LoaderCircle, LogOut,
-  Menu, MessageSquare, Moon, Paperclip, Search, Settings2, ShieldCheck, Sparkles,
-  Square, SquarePen, Trash2, Volume2, X,
+  ArrowUp, Check, CircleHelp, Copy, Download, Ellipsis, FileText, LoaderCircle, LogOut,
+  Menu, MessageSquare, Moon, Paperclip, Pencil, RefreshCw, Search, Settings2,
+  ShieldCheck, Sparkles, Square, SquarePen, Sun, Trash2, Volume2, X,
 } from "lucide-react";
 import {
   extractFileContext,
@@ -23,6 +23,16 @@ const SUGGESTIONS = [
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
+const THEME_STORAGE_KEY = "doomgpt.theme";
+
+function getSavedTheme() {
+  try {
+    return localStorage.getItem(THEME_STORAGE_KEY) === "light" ? "light" : "dark";
+  } catch (error) {
+    console.error("Could not read the saved theme preference.", error);
+    return "dark";
+  }
+}
 
 async function api(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}/api${path}`, {
@@ -56,6 +66,11 @@ function App() {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [editingMessageId, setEditingMessageId] = useState("");
+  const [renamingChatId, setRenamingChatId] = useState("");
+  const [chatNameDraft, setChatNameDraft] = useState("");
+  const [theme, setTheme] = useState(getSavedTheme);
+  const [themeError, setThemeError] = useState("");
   const [chatError, setChatError] = useState("");
   const [search, setSearch] = useState("");
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -81,6 +96,8 @@ function App() {
   const speechObjectUrlRef = useRef("");
   const speechAbortRef = useRef(null);
   const speechRequestIdRef = useRef(0);
+  const chatAbortRef = useRef(null);
+  const messageHoldTimerRef = useRef(null);
 
   useEffect(() => {
     const cachedEmail = localStorage.getItem(CACHED_ACCOUNT_KEY);
@@ -180,6 +197,8 @@ function App() {
   useEffect(() => () => {
     speechRequestIdRef.current += 1;
     speechAbortRef.current?.abort();
+    chatAbortRef.current?.abort();
+    if (messageHoldTimerRef.current) clearTimeout(messageHoldTimerRef.current);
     if (speechAudioRef.current) {
       speechAudioRef.current.onended = null;
       speechAudioRef.current.onerror = null;
@@ -211,8 +230,60 @@ function App() {
     }
   }
 
+  function saveTheme(nextTheme) {
+    setTheme(nextTheme);
+    setThemeError("");
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, nextTheme);
+    } catch (error) {
+      console.error("Could not save the theme preference.", error);
+      setThemeError("Theme changed, but this device could not save the preference.");
+    }
+  }
+
+  function canEditMessage(message) {
+    return message.role === "user" && !message.content.includes("[Attached files:");
+  }
+
+  function beginEditingMessage(message) {
+    if (!canEditMessage(message) || sending) return;
+    if (documents.length) {
+      setChatError("Remove pending files before editing a message.");
+      return;
+    }
+    stopSpeech();
+    setEditingMessageId(message.id);
+    setInput(message.content);
+    setChatError("");
+    inputRef.current?.focus();
+  }
+
+  function startMessageHold(message, event) {
+    if (!canEditMessage(message) || sending || event.button !== 0) return;
+    if (messageHoldTimerRef.current) clearTimeout(messageHoldTimerRef.current);
+    messageHoldTimerRef.current = window.setTimeout(() => {
+      messageHoldTimerRef.current = null;
+      beginEditingMessage(message);
+    }, 500);
+  }
+
+  function cancelMessageHold() {
+    if (messageHoldTimerRef.current) {
+      clearTimeout(messageHoldTimerRef.current);
+      messageHoldTimerRef.current = null;
+    }
+  }
+
+  function cancelMessageEdit() {
+    setEditingMessageId("");
+    setInput("");
+    setChatError("");
+    inputRef.current?.focus();
+  }
+
   function startNewChat() {
     stopSpeech();
+    cancelMessageEdit();
     setActiveChatId(null);
     setMessages([]);
     setChatError("");
@@ -224,6 +295,8 @@ function App() {
 
   async function openChat(chatId) {
     stopSpeech();
+    setEditingMessageId("");
+    setInput("");
     setActiveChatId(chatId);
     setMessages([]);
     setChatError("");
@@ -237,9 +310,14 @@ function App() {
     }
   }
 
-  async function sendMessage(event) {
+  async function sendMessage(event, sendOptions = {}) {
     event?.preventDefault();
-    const text = input.trim();
+    const editMessageId = sendOptions.editMessageId || editingMessageId;
+    const text = typeof sendOptions.text === "string" ? sendOptions.text.trim() : input.trim();
+    if (editMessageId && documents.length) {
+      setChatError("Remove pending files before editing a message.");
+      return;
+    }
     if ((!text && !documents.length) || sending || documentProcessing) return;
     stopSpeech();
     const prompt = text || `Please summarize the attached file${documents.length === 1 ? "" : "s"}.`;
@@ -252,14 +330,20 @@ function App() {
       text: documentText,
     }));
     const previousMessages = messages;
-    setMessages((current) => [...current, {
-      id: `pending-${Date.now()}`,
-      role: "user",
-      content: messageContent,
-    }]);
+    if (!editMessageId) {
+      setMessages((current) => [...current, {
+        id: `pending-${Date.now()}`,
+        role: "user",
+        content: messageContent,
+      }]);
+    } else {
+      setEditingMessageId(editMessageId);
+    }
     setInput("");
     setSending(true);
     setChatError("");
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
     try {
       const result = await api("/chat", {
         method: "POST",
@@ -267,10 +351,19 @@ function App() {
           chatId: activeChatId,
           message: prompt,
           documents: attachedDocuments,
+          editMessageId: editMessageId || undefined,
         }),
+        signal: controller.signal,
       });
       setActiveChatId(result.chat.id);
-      setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
+      if (editMessageId) {
+        const editIndex = previousMessages.findIndex(({ id }) => id === editMessageId);
+        const earlierMessages = editIndex < 0 ? previousMessages : previousMessages.slice(0, editIndex);
+        setMessages([...earlierMessages, result.userMessage, result.assistantMessage]);
+        setEditingMessageId("");
+      } else {
+        setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
+      }
       setBilling(result.billing);
       setDocuments([]);
       setChats((current) => [
@@ -280,7 +373,10 @@ function App() {
     } catch (error) {
       setMessages(previousMessages);
       setInput(text);
-      if (error.status === 402) {
+      if (editMessageId) setEditingMessageId(editMessageId);
+      if (controller.signal.aborted) {
+        setChatError("Response generation stopped. You can try again.");
+      } else if (error.status === 402) {
         setBilling(error.data?.billing || billing);
         setBillingError("");
         setUpgradeOpen(true);
@@ -288,9 +384,14 @@ function App() {
         setChatError(error.message);
       }
     } finally {
+      if (chatAbortRef.current === controller) chatAbortRef.current = null;
       setSending(false);
       inputRef.current?.focus();
     }
+  }
+
+  function stopGeneration() {
+    chatAbortRef.current?.abort();
   }
 
   async function addFiles(event) {
@@ -365,6 +466,54 @@ function App() {
     } catch (error) {
       setChatError(error.message);
     }
+  }
+
+  function startRenamingChat(chat) {
+    setRenamingChatId(chat.id);
+    setChatNameDraft(chat.title);
+    setChatError("");
+  }
+
+  function cancelRenamingChat() {
+    setRenamingChatId("");
+    setChatNameDraft("");
+  }
+
+  async function saveChatName(event, chatId) {
+    event.preventDefault();
+    const title = chatNameDraft.trim();
+    if (!title || title.length > 64 || /[\r\n]/.test(title)) {
+      setChatError("Chat names must be between 1 and 64 characters on one line.");
+      return;
+    }
+
+    try {
+      const { chat } = await api(`/chats/${chatId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      });
+      setChats((current) => current.map((item) => (item.id === chat.id ? { ...item, title: chat.title } : item)));
+      cancelRenamingChat();
+    } catch (error) {
+      setChatError(error.message);
+    }
+  }
+
+  function exportConversation() {
+    if (!messages.length) return;
+    const title = chats.find((chat) => chat.id === activeChatId)?.title || "DoomGPT conversation";
+    const markdown = [
+      `# ${title.replace(/[\r\n]+/g, " ")}`,
+      ...messages.map(({ role, content }) => `## ${role === "assistant" ? "DoomGPT" : "You"}\n\n${content}`),
+    ].join("\n\n---\n\n");
+    const fileName = title.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 64)
+      || "doomgpt-conversation";
+    const url = URL.createObjectURL(new Blob([markdown], { type: "text/markdown;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${fileName}.md`;
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
   }
 
   async function signOut() {
@@ -481,6 +630,12 @@ function App() {
   }
 
   const filteredChats = chats.filter((chat) => chat.title.toLowerCase().includes(search.toLowerCase()));
+  let latestUserMessage = null;
+  const precedingUserMessages = messages.map((message) => {
+    const precedingUserMessage = latestUserMessage;
+    if (message.role === "user") latestUserMessage = message;
+    return precedingUserMessage;
+  });
   if (checkingSession) return <div className="boot-screen"><BrandMark className="brand-mark" /></div>;
 
   if (!user) {
@@ -517,7 +672,7 @@ function App() {
   }
 
   return (
-    <div className={`app-shell ${sidebarOpen ? "sidebar-visible" : ""}`}>
+    <div className={`app-shell ${sidebarOpen ? "sidebar-visible" : ""}`} data-theme={theme}>
       {sidebarOpen && <button className="mobile-scrim" aria-label="Close navigation" onClick={() => setSidebarOpen(false)} />}
       <aside className="sidebar">
         <div className="sidebar-head">
@@ -530,8 +685,33 @@ function App() {
         <nav className="chat-history" aria-label="Conversation history">
           {filteredChats.map((chat) => (
             <div className={`history-row ${activeChatId === chat.id ? "active" : ""}`} key={chat.id}>
-              <button className="history-open" onClick={() => openChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>
-              <button className="history-delete" aria-label={`Delete ${chat.title}`} onClick={() => deleteChat(chat.id)}><Trash2 size={14} /></button>
+              {renamingChatId === chat.id ? (
+                <form className="history-rename-form" onSubmit={(event) => saveChatName(event, chat.id)}>
+                  <input
+                    autoFocus
+                    maxLength={64}
+                    value={chatNameDraft}
+                    aria-label="Chat name"
+                    onChange={(event) => setChatNameDraft(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Escape") {
+                        event.preventDefault();
+                        cancelRenamingChat();
+                      }
+                    }}
+                  />
+                  <button type="submit" aria-label="Save chat name"><Check size={14} /></button>
+                  <button type="button" onClick={cancelRenamingChat} aria-label="Cancel renaming"><X size={14} /></button>
+                </form>
+              ) : (
+                <>
+                  <button className="history-open" onClick={() => openChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>
+                  <div className="history-actions">
+                    <button className="history-rename" aria-label={`Rename ${chat.title}`} onClick={() => startRenamingChat(chat)}><Pencil size={14} /></button>
+                    <button className="history-delete" aria-label={`Delete ${chat.title}`} onClick={() => deleteChat(chat.id)}><Trash2 size={14} /></button>
+                  </div>
+                </>
+              )}
             </div>
           ))}
           {!filteredChats.length && <p className="history-empty">{search ? "No matching chats" : "Your conversations will appear here"}</p>}
@@ -552,7 +732,12 @@ function App() {
       <main className="main-panel">
         <header className="topbar">
           <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
-          <div className="topbar-right">{billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}<span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span><button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button></div>
+          <div className="topbar-right">
+            {messages.length > 0 && <button className="icon-button topbar-export" aria-label="Export conversation as Markdown" title="Export Markdown" onClick={exportConversation}><Download size={16} /></button>}
+            {billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}
+            <span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span>
+            <button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button>
+          </div>
         </header>
 
         <section className={`conversation-area ${messages.length ? "has-messages" : ""}`}>
@@ -565,14 +750,76 @@ function App() {
               <div className="suggestion-grid">{SUGGESTIONS.map((suggestion, index) => <button className="suggestion" key={suggestion.title} onClick={() => { setInput(suggestion.detail); inputRef.current?.focus(); }}><span className={`suggestion-index index-${index + 1}`}>0{index + 1}</span><span className="suggestion-copy"><strong>{suggestion.title}</strong><small>{suggestion.detail}</small></span><ArrowUp size={15} /></button>)}</div>
             </div>
           ) : (
-            <div className="message-list">{messages.map((message) => <article className={`message-row ${message.role}`} key={message.id}>
-              <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
-              <div className="message-content"><div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div><div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.role === "assistant" && <div className="message-actions"><button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button><button type="button" onClick={() => toggleSpeech(message)} aria-label={speechPlayingId === message.id ? "Stop Orion voice" : "Listen with Orion"} title={speechPlayingId === message.id ? "Stop voice playback" : "Listen with Orion"}>{speechLoadingId === message.id ? <LoaderCircle size={14} /> : speechPlayingId === message.id ? <Square size={13} /> : <Volume2 size={14} />}{speechLoadingId === message.id ? "Preparing..." : speechPlayingId === message.id ? "Stop" : "Listen · Orion"}</button>{speechError?.messageId === message.id && <span className="speech-error" role="status">{speechError.message}</span>}</div>}</div>
-            </article>)}{sending && <div className="message-row assistant"><div className="message-avatar"><BrandMark className="mini-mark" /></div><div className="thinking-state"><span /><span /><span /></div></div>}<div ref={bottomRef} /></div>
+            <div className="message-list">
+              {messages.map((message, index) => {
+                const previousUserMessage = precedingUserMessages[index];
+                const isLatestAssistant = message.role === "assistant" && index === messages.length - 1;
+                const editable = canEditMessage(message);
+                return (
+                  <article
+                    className={`message-row ${message.role} ${editingMessageId === message.id ? "editing" : ""}`}
+                    key={message.id}
+                    onPointerDown={message.role === "user" ? (event) => startMessageHold(message, event) : undefined}
+                    onPointerUp={message.role === "user" ? cancelMessageHold : undefined}
+                    onPointerCancel={message.role === "user" ? cancelMessageHold : undefined}
+                    onPointerLeave={message.role === "user" ? cancelMessageHold : undefined}
+                    onContextMenu={message.role === "user" && editable ? (event) => {
+                      event.preventDefault();
+                      beginEditingMessage(message);
+                    } : undefined}
+                  >
+                    <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
+                    <div className="message-content">
+                      <div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div>
+                      <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>
+                      {message.role === "assistant" && (
+                        <div className="message-actions">
+                          <button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button>
+                          <button type="button" onClick={() => toggleSpeech(message)} aria-label={speechPlayingId === message.id ? "Stop Orion voice" : "Listen with Orion"} title={speechPlayingId === message.id ? "Stop voice playback" : "Listen with Orion"}>
+                            {speechLoadingId === message.id ? <LoaderCircle size={14} /> : speechPlayingId === message.id ? <Square size={13} /> : <Volume2 size={14} />}
+                            {speechLoadingId === message.id ? "Preparing..." : speechPlayingId === message.id ? "Stop" : "Listen · Orion"}
+                          </button>
+                          {isLatestAssistant && previousUserMessage && (
+                            <button
+                              type="button"
+                              onClick={() => sendMessage(null, { text: previousUserMessage.content, editMessageId: previousUserMessage.id })}
+                              disabled={sending || !canEditMessage(previousUserMessage)}
+                              title={canEditMessage(previousUserMessage) ? "Regenerate this reply" : "File messages cannot be regenerated"}
+                            >
+                              <RefreshCw size={13} /> Regenerate
+                            </button>
+                          )}
+                          {speechError?.messageId === message.id && <span className="speech-error" role="status">{speechError.message}</span>}
+                        </div>
+                      )}
+                      {message.role === "user" && (
+                        <div className="message-actions">
+                          <button
+                            type="button"
+                            onClick={() => beginEditingMessage(message)}
+                            disabled={!editable || sending || documentProcessing}
+                            aria-label={editable ? "Edit message" : "Messages with files cannot be edited"}
+                            title={editable ? "Edit message" : "Files aren't retained; send a new message to edit this turn"}
+                          >
+                            <Pencil size={13} /> Edit
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </article>
+                );
+              })}
+              {sending && <div className="message-row assistant"><div className="message-avatar"><BrandMark className="mini-mark" /></div><div className="thinking-state"><span /><span /><span /></div></div>}
+              <div ref={bottomRef} />
+            </div>
           )}
         </section>
 
         <div className="composer-dock">
+          {editingMessageId && <div className="editing-banner">
+            <div><strong>Editing message</strong><small>Sending will replace the reply and remove later messages.</small></div>
+            <button type="button" onClick={cancelMessageEdit} disabled={sending} aria-label="Cancel editing"><X size={15} /></button>
+          </div>}
           {chatError && <div className="chat-error"><span>{chatError}</span><button onClick={() => setChatError("")} aria-label="Dismiss error"><X size={15} /></button></div>}
           {(documents.length > 0 || documentProcessing) && <div className="document-attachments" aria-live="polite">
             {documents.map((document) => <div className="document-chip" key={document.id}>
@@ -584,13 +831,17 @@ function App() {
             {documents.length > 0 && <small className="document-disclosure">Readable text is sent with this reply. Binary files are not uploaded or analyzed; only their name, type, and size are sent. File contents are not saved to chat history.</small>}
           </div>}
           <form className="composer" onSubmit={sendMessage}>
-            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode} />
+            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : editingMessageId ? "Edit your message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode || sending} />
             <div className="composer-tools">
               <span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span>
               <div className="composer-actions">
-                <input ref={documentInputRef} className="document-input" type="file" multiple onChange={addFiles} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
-                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach file" title="Attach file"><Paperclip size={16} /></button>
-                <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || sending || documentProcessing || offlineMode} aria-label="Send message">{sending ? <span className="send-spinner" /> : <ArrowUp size={18} />}</button>
+                <input ref={documentInputRef} className="document-input" type="file" multiple onChange={addFiles} disabled={sending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
+                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach file" title="Attach file"><Paperclip size={16} /></button>
+                {sending ? (
+                  <button type="button" className="stop-button" onClick={stopGeneration} aria-label="Stop generating" title="Stop generating"><Square size={13} /></button>
+                ) : (
+                  <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || documentProcessing || offlineMode} aria-label="Send message"><ArrowUp size={18} /></button>
+                )}
               </div>
             </div>
           </form>
@@ -599,7 +850,37 @@ function App() {
         <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
       </main>
 
-      {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}><section className="settings-modal" onClick={(event) => event.stopPropagation()}><div className="settings-title"><div><span className="auth-kicker">PREFERENCES</span><h2>Settings</h2></div><button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button></div><div className="settings-row"><div><strong>AI provider</strong><small>Responses powered by your connected API</small></div><span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span></div>      <div className="settings-row"><div><strong>Plan</strong><small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small></div><button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button></div><div className="settings-row"><div><strong>Appearance</strong><small>DoomGPT's dark workspace</small></div><span className="appearance-tag"><Moon size={14} /> Dark</span></div><div className="settings-account"><span>ACCOUNT</span><p>{user.email}</p><button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button></div></section></div>}
+      {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
+        <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>
+          <div className="settings-title">
+            <div><span className="auth-kicker">PREFERENCES</span><h2 id="settings-title">Settings</h2></div>
+            <button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button>
+          </div>
+          <div className="settings-row">
+            <div><strong>AI provider</strong><small>Responses powered by your connected API</small></div>
+            <span className="appearance-tag"><Sparkles size={14} /> DoomGPT API</span>
+          </div>
+          <div className="settings-row">
+            <div>
+              <strong>Plan</strong>
+              <small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small>
+            </div>
+            <button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button>
+          </div>
+          <div className="settings-row">
+            <div><strong>Appearance</strong><small>Saved on this device</small></div>
+            <button className="theme-toggle" type="button" onClick={() => saveTheme(theme === "dark" ? "light" : "dark")} aria-pressed={theme === "light"}>
+              {theme === "dark" ? <Moon size={14} /> : <Sun size={14} />}
+              {theme === "dark" ? "Dark" : "Light"}
+            </button>
+          </div>
+          {themeError && <p className="theme-error" role="status">{themeError}</p>}
+          <div className="settings-account">
+            <span>ACCOUNT</span><p>{user.email}</p>
+            <button onClick={() => { setSettingsOpen(false); signOut(); }}><LogOut size={15} /> Sign out</button>
+          </div>
+        </section>
+      </div>}
 
       {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Get full access to DoomGPT after your five free replies every 7 days."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
     </div>
