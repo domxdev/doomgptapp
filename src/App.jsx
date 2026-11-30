@@ -2,9 +2,9 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowUp, Check, CircleHelp, Copy, Ellipsis, FileText, LogOut,
+  ArrowUp, Check, CircleHelp, Copy, Ellipsis, FileText, LoaderCircle, LogOut,
   Menu, MessageSquare, Moon, Paperclip, Search, Settings2, ShieldCheck, Sparkles,
-  SquarePen, Trash2, X,
+  Square, SquarePen, Trash2, Volume2, X,
 } from "lucide-react";
 import {
   extractFileContext,
@@ -21,6 +21,7 @@ const SUGGESTIONS = [
 ];
 
 const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "");
+const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 
 async function api(path, options = {}) {
@@ -69,10 +70,17 @@ function App() {
   const [documents, setDocuments] = useState([]);
   const [documentProcessing, setDocumentProcessing] = useState(false);
   const [copiedId, setCopiedId] = useState("");
+  const [speechLoadingId, setSpeechLoadingId] = useState("");
+  const [speechPlayingId, setSpeechPlayingId] = useState("");
+  const [speechError, setSpeechError] = useState(null);
   const [offlineMode, setOfflineMode] = useState(!navigator.onLine);
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
   const documentInputRef = useRef(null);
+  const speechAudioRef = useRef(null);
+  const speechObjectUrlRef = useRef("");
+  const speechAbortRef = useRef(null);
+  const speechRequestIdRef = useRef(0);
 
   useEffect(() => {
     const cachedEmail = localStorage.getItem(CACHED_ACCOUNT_KEY);
@@ -169,6 +177,19 @@ function App() {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
 
+  useEffect(() => () => {
+    speechRequestIdRef.current += 1;
+    speechAbortRef.current?.abort();
+    if (speechAudioRef.current) {
+      speechAudioRef.current.onended = null;
+      speechAudioRef.current.onerror = null;
+      speechAudioRef.current.pause();
+      speechAudioRef.current.removeAttribute("src");
+      speechAudioRef.current.load();
+    }
+    if (speechObjectUrlRef.current) URL.revokeObjectURL(speechObjectUrlRef.current);
+  }, []);
+
   async function submitAuth(event) {
     event.preventDefault();
     setAuthError("");
@@ -191,6 +212,7 @@ function App() {
   }
 
   function startNewChat() {
+    stopSpeech();
     setActiveChatId(null);
     setMessages([]);
     setChatError("");
@@ -201,6 +223,7 @@ function App() {
   }
 
   async function openChat(chatId) {
+    stopSpeech();
     setActiveChatId(chatId);
     setMessages([]);
     setChatError("");
@@ -218,6 +241,7 @@ function App() {
     event?.preventDefault();
     const text = input.trim();
     if ((!text && !documents.length) || sending || documentProcessing) return;
+    stopSpeech();
     const prompt = text || `Please summarize the attached file${documents.length === 1 ? "" : "s"}.`;
     const documentNames = documents.map(({ name }) => name.replace(/[\r\n]/g, " ").slice(0, 255));
     const messageContent = documents.length
@@ -372,6 +396,90 @@ function App() {
     window.setTimeout(() => setCopiedId(""), 1500);
   }
 
+  function releaseSpeechAudio() {
+    if (speechAudioRef.current) {
+      speechAudioRef.current.onended = null;
+      speechAudioRef.current.onerror = null;
+      speechAudioRef.current.pause();
+      speechAudioRef.current.removeAttribute("src");
+      speechAudioRef.current.load();
+      speechAudioRef.current = null;
+    }
+    if (speechObjectUrlRef.current) {
+      URL.revokeObjectURL(speechObjectUrlRef.current);
+      speechObjectUrlRef.current = "";
+    }
+  }
+
+  function stopSpeech() {
+    speechRequestIdRef.current += 1;
+    speechAbortRef.current?.abort();
+    speechAbortRef.current = null;
+    releaseSpeechAudio();
+    setSpeechLoadingId("");
+    setSpeechPlayingId("");
+    setSpeechError(null);
+  }
+
+  function finishSpeech(requestId, messageId, errorMessage = "") {
+    if (speechRequestIdRef.current !== requestId) return;
+    speechAbortRef.current = null;
+    releaseSpeechAudio();
+    setSpeechLoadingId("");
+    setSpeechPlayingId("");
+    setSpeechError(errorMessage ? { messageId, message: errorMessage } : null);
+  }
+
+  async function toggleSpeech(message) {
+    if (speechPlayingId === message.id || speechLoadingId === message.id) {
+      stopSpeech();
+      return;
+    }
+
+    stopSpeech();
+    const requestId = speechRequestIdRef.current;
+    const controller = new AbortController();
+    speechAbortRef.current = controller;
+    setSpeechLoadingId(message.id);
+
+    try {
+      const response = await fetch(ORION_TTS_URL, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text: message.content, voice: "orion" }),
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        throw new Error(`Orion voice request failed (${response.status}).`);
+      }
+
+      const contentType = response.headers.get("Content-Type") || "";
+      if (!contentType.toLowerCase().startsWith("audio/")) {
+        throw new Error("Orion returned an unsupported audio format.");
+      }
+      const audioBlob = await response.blob();
+      if (!audioBlob.size) throw new Error("Orion returned empty audio.");
+      if (requestId !== speechRequestIdRef.current) return;
+
+      const audioUrl = URL.createObjectURL(audioBlob);
+      speechObjectUrlRef.current = audioUrl;
+      const audio = new Audio(audioUrl);
+      audio.onended = () => finishSpeech(requestId, message.id);
+      audio.onerror = () => finishSpeech(requestId, message.id, "Orion audio could not be played.");
+      speechAudioRef.current = audio;
+      speechAbortRef.current = null;
+      setSpeechLoadingId("");
+      setSpeechPlayingId(message.id);
+      await audio.play();
+    } catch (error) {
+      if (controller.signal.aborted || requestId !== speechRequestIdRef.current) return;
+      finishSpeech(requestId, message.id, error.message || "Orion voice playback failed.");
+    } finally {
+      if (speechAbortRef.current === controller) speechAbortRef.current = null;
+      if (speechRequestIdRef.current === requestId) setSpeechLoadingId("");
+    }
+  }
+
   const filteredChats = chats.filter((chat) => chat.title.toLowerCase().includes(search.toLowerCase()));
   if (checkingSession) return <div className="boot-screen"><BrandMark className="brand-mark" /></div>;
 
@@ -459,7 +567,7 @@ function App() {
           ) : (
             <div className="message-list">{messages.map((message) => <article className={`message-row ${message.role}`} key={message.id}>
               <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
-              <div className="message-content"><div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div><div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.role === "assistant" && <div className="message-actions"><button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button></div>}</div>
+              <div className="message-content"><div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div><div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>{message.role === "assistant" && <div className="message-actions"><button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button><button type="button" onClick={() => toggleSpeech(message)} aria-label={speechPlayingId === message.id ? "Stop Orion voice" : "Listen with Orion"} title={speechPlayingId === message.id ? "Stop voice playback" : "Listen with Orion"}>{speechLoadingId === message.id ? <LoaderCircle size={14} /> : speechPlayingId === message.id ? <Square size={13} /> : <Volume2 size={14} />}{speechLoadingId === message.id ? "Preparing..." : speechPlayingId === message.id ? "Stop" : "Listen · Orion"}</button>{speechError?.messageId === message.id && <span className="speech-error" role="status">{speechError.message}</span>}</div>}</div>
             </article>)}{sending && <div className="message-row assistant"><div className="message-avatar"><BrandMark className="mini-mark" /></div><div className="thinking-state"><span /><span /><span /></div></div>}<div ref={bottomRef} /></div>
           )}
         </section>

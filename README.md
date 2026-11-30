@@ -23,6 +23,10 @@ Open DoomGPT online once to cache the app shell and install its service worker. 
 
 Attach up to five files of any type with the paperclip button in chat. Each file must be 10 MB or smaller, and file context is limited to 40,000 characters per message. Readable text—including code, HTML, and JavaScript—is read in your browser and sent with that reply to the DoomGPT API. Opaque binary files are not uploaded or analyzed; only their filename, MIME type, and size are sent. File contents are not saved to chat history. Scanned PDFs without selectable text may not be readable. Do not attach sensitive files.
 
+## Voice playback
+
+Select **Listen · Orion** under an assistant reply to request MP3 audio from the Orion TTS service. Playback is on demand; the selected reply text is sent to the TTS service and the audio is not saved by DoomGPT.
+
 PowerShell example:
 
 ```powershell
