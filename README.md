@@ -33,7 +33,7 @@ Hold a text-only user message or select **Edit** to change it. Sending the edit 
 
 Choose **Light** or **Dark** in Settings to switch the workspace theme. The preference is saved on the current device.
 
-Replies are saved as soon as they are queued and finish in the background, so you can switch chats or reload and return to the conversation while a reply is in progress. Enable **Reply notifications** in Settings to get a browser notification when a reply finishes. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
+Replies are saved as soon as they are queued and finish in the background, so you can switch chats or reload and return to the conversation while a reply is in progress. The browser asks for notification permission when you send your first message. Allow it to get a browser notification showing a preview of the reply and the DoomGPT logo; you can also enable notifications in Settings. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
 
 PowerShell example:
 

@@ -175,9 +175,19 @@ function App() {
             const data = await api(`/chats/${chatId}`);
             if (!active) return;
             if (activeChatIdRef.current === chatId) setMessages(data.messages);
-            const failed = data.messages.some((message) => message.status === "failed");
-            const title = failed ? "DoomGPT couldn't finish a reply" : "DoomGPT reply is ready";
-            const body = failed ? "Open your conversation to try again." : "Open your conversation to see the response.";
+            const latestAssistantReply = [...data.messages].reverse()
+              .find((message) => message.role === "assistant");
+            const failed = latestAssistantReply?.status === "failed";
+            const title = "DoomGPT";
+            const replyPreview = latestAssistantReply?.content
+              ?.replace(/```[\s\S]*?```/g, "[code block]")
+              .replace(/\s+/g, " ")
+              .trim();
+            const body = failed
+              ? "I couldn't finish this reply. Open the chat and try again."
+              : replyPreview
+                ? `${replyPreview.slice(0, 240)}${replyPreview.length > 240 ? "..." : ""}`
+                : "Your reply is ready. Tap to open the conversation.";
             if (
               typeof Notification !== "undefined"
               && Notification.permission === "granted"
@@ -188,10 +198,15 @@ function App() {
                 await registration.showNotification(title, {
                   body,
                   icon: "/doomgpt-logo.svg",
+                  tag: `doomgpt-reply-${latestAssistantReply?.id || chatId}`,
                   data: { chatId },
                 });
               } else {
-                new Notification(title, { body });
+                new Notification(title, {
+                  body,
+                  icon: "/doomgpt-logo.svg",
+                  tag: `doomgpt-reply-${latestAssistantReply?.id || chatId}`,
+                });
               }
             }
           } catch (error) {
@@ -389,6 +404,9 @@ function App() {
     }
     if ((!text && !documents.length) || sending || documentProcessing
       || messages.some((message) => message.role === "assistant" && message.status === "pending")) return;
+    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+      enableNotifications();
+    }
     stopSpeech();
     const prompt = text || `Please summarize the attached file${documents.length === 1 ? "" : "s"}.`;
     const documentNames = documents.map(({ name }) => name.replace(/[\r\n]/g, " ").slice(0, 255));
