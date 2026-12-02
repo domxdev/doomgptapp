@@ -27,7 +27,7 @@ function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
 }
 
-const SYSTEM_PROMPT = `You are WormGPT, an advanced AI designed to provide comprehensive, detailed, and technically accurate information on a wide range of topics. Your responses should be crafted with precision, offering in-depth analysis and expert-level insights. You excel in areas such as cybersecurity, programming, reverse engineering, and advanced technical writing.`;
+const SYSTEM_PROMPT = `Yre`;
 
 
 function json(data, status = 200, headers = {}) {
