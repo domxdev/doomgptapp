@@ -10,11 +10,22 @@ const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 8000;
-const CHAT_API_URLS = [
-  "https://ai.doomgpt1.workers.dev",
-  "https://doomgpt-api.domx28718.workers.dev",
-];
+const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
+const CHAT_MODELS = {
+  "doomgpt-3.9": [
+    "https://doomgpt-api.domx28718.workers.dev",
+    "https://ai.doomgpt1.workers.dev",
+  ],
+  "doomgpt-5.0": [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ],
+};
 const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
+
+function isChatModel(model) {
+  return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
+}
 
 const SYSTEM_PROMPT = `....`;
 
@@ -106,10 +117,11 @@ export async function generateChatReply(env, {
   userId,
   assistantMessageId,
   modelMessages,
+  model,
   usedTrialReply,
 }) {
   try {
-    const answer = await callDoomGPT(modelMessages, new AbortController().signal, env.AI);
+    const answer = await callDoomGPT(modelMessages, new AbortController().signal, env.AI, model);
     await env.DB.batch([
       env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
         .bind(answer, assistantMessageId, chatId),
@@ -161,7 +173,9 @@ function isSameOrigin(request) {
   }
 }
 
-export async function callDoomGPT(messages, requestSignal, ai) {
+export async function callDoomGPT(messages, requestSignal, ai, model = DEFAULT_CHAT_MODEL) {
+  if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
+  const apiUrls = CHAT_MODELS[model];
   const modelMessages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...messages,
@@ -172,8 +186,8 @@ export async function callDoomGPT(messages, requestSignal, ai) {
   }).join("\n\n");
 
   let lastError;
-  for (let index = 0; index < CHAT_API_URLS.length; index += 1) {
-    const apiUrl = CHAT_API_URLS[index];
+  for (let index = 0; index < apiUrls.length; index += 1) {
+    const apiUrl = apiUrls[index];
     try {
       const response = await fetch(apiUrl, {
         method: "POST",
@@ -195,7 +209,7 @@ export async function callDoomGPT(messages, requestSignal, ai) {
     } catch (error) {
       lastError = error;
       if (requestSignal.aborted) throw error;
-      if (index < CHAT_API_URLS.length - 1) {
+      if (index < apiUrls.length - 1) {
         console.warn("DoomGPT API unavailable; trying the next endpoint.", { apiUrl, status: error.status });
       }
     }
@@ -393,17 +407,27 @@ async function handleApi(request, env, ctx) {
   if (pathname.startsWith("/api/chats/") && method === "PATCH") {
     const chatId = pathname.slice("/api/chats/".length);
     const body = await readJson(request);
-    const title = typeof body?.title === "string" ? body.title.trim() : "";
-    if (!title || title.length > 64 || /[\r\n]/.test(title)) {
+    const hasTitle = typeof body?.title === "string";
+    const title = hasTitle ? body.title.trim() : "";
+    const hasModel = body?.model !== undefined;
+    if (!hasTitle && !hasModel) {
+      return json({ error: "Update a chat name or choose a model." }, 400);
+    }
+    if (hasTitle && (!title || title.length > 64 || /[\r\n]/.test(title))) {
       return json({ error: "Chat names must be between 1 and 64 characters on one line." }, 400);
     }
+    if (hasModel && !isChatModel(body.model)) {
+      return json({ error: "Choose a valid DoomGPT model." }, 400);
+    }
     const chat = await env.DB.prepare(
-      "SELECT id FROM chats WHERE id = ? AND user_id = ?",
+      "SELECT id, title, model FROM chats WHERE id = ? AND user_id = ?",
     ).bind(chatId, user.id).first();
     if (!chat) return json({ error: "Conversation not found." }, 404);
-    await env.DB.prepare("UPDATE chats SET title = ? WHERE id = ? AND user_id = ?")
-      .bind(title, chatId, user.id).run();
-    return json({ chat: { id: chatId, title } });
+    const updatedTitle = hasTitle ? title : chat.title;
+    const updatedModel = hasModel ? body.model : chat.model;
+    await env.DB.prepare("UPDATE chats SET title = ?, model = ? WHERE id = ? AND user_id = ?")
+      .bind(updatedTitle, updatedModel, chatId, user.id).run();
+    return json({ chat: { id: chatId, title: updatedTitle, model: updatedModel } });
   }
 
   if (pathname.startsWith("/api/chats/") && method === "GET") {
@@ -430,7 +454,10 @@ async function handleApi(request, env, ctx) {
     const documents = normalizeChatDocuments(body?.documents);
     const hasEditMessageId = body?.editMessageId !== undefined;
     const editMessageId = typeof body?.editMessageId === "string" ? body.editMessageId.trim() : "";
-    const model = "doomgpt-api";
+    const requestedModel = body?.model;
+    if (requestedModel !== undefined && !isChatModel(requestedModel)) {
+      return json({ error: "Choose a valid DoomGPT model." }, 400);
+    }
     if (!prompt || prompt.length > MAX_MESSAGE_LENGTH) {
       return json({ error: "Your message must be between 1 and 8,000 characters." }, 400);
     }
@@ -445,9 +472,10 @@ async function handleApi(request, env, ctx) {
 
     let chatId = typeof body.chatId === "string" ? body.chatId : "";
     let chat = chatId
-      ? await env.DB.prepare("SELECT id, title FROM chats WHERE id = ? AND user_id = ?").bind(chatId, user.id).first()
+      ? await env.DB.prepare("SELECT id, title, model FROM chats WHERE id = ? AND user_id = ?").bind(chatId, user.id).first()
       : null;
     if (chatId && !chat) return json({ error: "Conversation not found." }, 404);
+    const model = requestedModel || (isChatModel(chat?.model) ? chat.model : DEFAULT_CHAT_MODEL);
     if (editMessageId && (!chatId || documents.length)) {
       return json({ error: "Edited messages must belong to a chat and cannot include new files." }, 400);
     }
@@ -545,6 +573,7 @@ async function handleApi(request, env, ctx) {
       userId: user.id,
       assistantMessageId,
       modelMessages,
+      model,
       usedTrialReply,
     });
     if (ctx?.waitUntil) {

@@ -24,6 +24,15 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
+const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
+const CHAT_MODELS = [
+  { id: "doomgpt-3.9", name: "DoomGPT 3.9" },
+  { id: "doomgpt-5.0", name: "DoomGPT 5.0" },
+];
+
+function normalizeChatModel(model) {
+  return CHAT_MODELS.some((option) => option.id === model) ? model : DEFAULT_CHAT_MODEL;
+}
 
 function getSavedTheme() {
   try {
@@ -63,6 +72,8 @@ function App() {
   const [password, setPassword] = useState("");
   const [chats, setChats] = useState([]);
   const [activeChatId, setActiveChatId] = useState(null);
+  const [selectedModel, setSelectedModel] = useState(DEFAULT_CHAT_MODEL);
+  const [modelSaving, setModelSaving] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -387,7 +398,10 @@ function App() {
     setSidebarOpen(false);
     try {
       const data = await api(`/chats/${chatId}`);
-      if (activeChatIdRef.current === chatId) setMessages(data.messages);
+      if (activeChatIdRef.current === chatId) {
+        setMessages(data.messages);
+        setSelectedModel(normalizeChatModel(data.chat.model));
+      }
     } catch (error) {
       setChatError(error.message);
     }
@@ -438,6 +452,7 @@ function App() {
         body: JSON.stringify({
           chatId: activeChatId,
           message: prompt,
+          model: selectedModel,
           documents: attachedDocuments,
           editMessageId: editMessageId || undefined,
         }),
@@ -595,10 +610,37 @@ function App() {
         method: "PATCH",
         body: JSON.stringify({ title }),
       });
-      setChats((current) => current.map((item) => (item.id === chat.id ? { ...item, title: chat.title } : item)));
+      setChats((current) => current.map((item) => (item.id === chat.id
+        ? { ...item, title: chat.title, model: chat.model }
+        : item)));
       cancelRenamingChat();
     } catch (error) {
       setChatError(error.message);
+    }
+  }
+
+  async function changeModel(event) {
+    const model = event.currentTarget.value;
+    const chatId = activeChatId;
+    const previousModel = selectedModel;
+    setSelectedModel(model);
+    setChatError("");
+    if (!chatId) return;
+
+    setModelSaving(true);
+    try {
+      const { chat } = await api(`/chats/${chatId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ model }),
+      });
+      setChats((current) => current.map((item) => (
+        item.id === chat.id ? { ...item, model: chat.model } : item
+      )));
+    } catch (error) {
+      if (activeChatIdRef.current === chatId) setSelectedModel(previousModel);
+      setChatError(error.message);
+    } finally {
+      setModelSaving(false);
     }
   }
 
@@ -835,7 +877,15 @@ function App() {
 
       <main className="main-panel">
         <header className="topbar">
-          <div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button><div className="api-provider"><span className="model-spark"><Sparkles size={14} /></span><span>DoomGPT API</span></div></div>
+          <div className="topbar-left">
+            <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
+            <div className="api-provider">
+              <span className="model-spark"><Sparkles size={14} /></span>
+              <select aria-label="Choose DoomGPT model" value={selectedModel} onChange={changeModel} disabled={modelSaving}>
+                {CHAT_MODELS.map((model) => <option key={model.id} value={model.id}>{model.name}</option>)}
+              </select>
+            </div>
+          </div>
           <div className="topbar-right">
             {messages.length > 0 && <button className="icon-button topbar-export" aria-label="Export conversation as Markdown" title="Export Markdown" onClick={exportConversation}><Download size={16} /></button>}
             {billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}

@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-The chat API is configured in `worker/index.js`: it tries `https://ai.doomgpt1.workers.dev` first, then `https://doomgpt-api.domx28718.workers.dev`, with an 8-second timeout per endpoint. If both are unavailable, it uses the configured Cloudflare Workers AI binding with `@cf/meta/llama-3.3-70b-instruct-fp8-fast`. The Workers AI fallback is usage-billed by Cloudflare. Each external endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
+Choose **DoomGPT 3.9** or **DoomGPT 5.0** from the selector in the chat header. 3.9 prefers `https://doomgpt-api.domx28718.workers.dev`; 5.0 prefers `https://ai.doomgpt1.workers.dev`. The selected model is saved per conversation. If its endpoint is unavailable, the other API is tried next, with an 8-second timeout per endpoint, followed by the configured Cloudflare Workers AI fallback (`@cf/meta/llama-3.3-70b-instruct-fp8-fast`). Workers AI usage is billed by Cloudflare. Each external endpoint receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
 
 ## Android APK
 

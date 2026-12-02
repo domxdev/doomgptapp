@@ -47,16 +47,20 @@ test("fails over when the preferred API returns a timeout", async () => {
   assert.equal(callCount, 2);
 });
 
-test("tries the faster backup API first", async () => {
+test("prioritizes the API selected by the chat model", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);
     return Response.json({ response: "Fast response." });
   };
 
-  await callDoomGPT(messages, new AbortController().signal);
+  await callDoomGPT(messages, new AbortController().signal, undefined, "doomgpt-3.9");
+  await callDoomGPT(messages, new AbortController().signal, undefined, "doomgpt-5.0");
 
-  assert.equal(requestedUrls[0], "https://ai.doomgpt1.workers.dev");
+  assert.deepEqual(requestedUrls, [
+    "https://doomgpt-api.domx28718.workers.dev",
+    "https://ai.doomgpt1.workers.dev",
+  ]);
 });
 
 test("fails over when an endpoint rejects its credentials", async () => {
