@@ -21,7 +21,7 @@ const CHAT_MODELS = {
     "https://doomgpt-api.domx28718.workers.dev",
   ],
 };
-const WORKERS_AI_MODEL = "@cf/qwen/qwen2.5-coder-32b-instruct";
+const WORKERS_AI_MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
 
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
