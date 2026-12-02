@@ -100,6 +100,31 @@ async function releaseTrialReply(env, userId) {
   ).bind(userId).run();
 }
 
+export async function generateChatReply(env, {
+  chatId,
+  userId,
+  assistantMessageId,
+  modelMessages,
+  usedTrialReply,
+}) {
+  try {
+    const answer = await callDoomGPT(modelMessages, new AbortController().signal, env.AI);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
+        .bind(answer, assistantMessageId, chatId),
+      env.DB.prepare("UPDATE chats SET updated_at = datetime('now') WHERE id = ? AND user_id = ?")
+        .bind(chatId, userId),
+    ]);
+  } catch (error) {
+    console.error("Background DoomGPT reply failed:", error);
+    await env.DB.prepare(
+      "UPDATE messages SET content = ?, status = 'failed' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'",
+    ).bind("I couldn't complete this reply. Please send your message again.", assistantMessageId, chatId).run();
+    if (usedTrialReply) await releaseTrialReply(env, userId);
+  }
+}
+
+
 async function currentUser(request, env) {
   const token = parseCookies(request.headers.get("Cookie") || "")[COOKIE_NAME];
   if (!token) return null;
@@ -202,7 +227,7 @@ export async function callDoomGPT(messages, requestSignal, ai) {
   throw lastError || new Error("DoomGPT API endpoints are unavailable.");
 }
 
-async function handleApi(request, env) {
+async function handleApi(request, env, ctx) {
   const { pathname } = new URL(request.url);
   const method = request.method;
 
@@ -359,7 +384,7 @@ async function handleApi(request, env) {
 
   if (pathname === "/api/chats" && method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT id, title, model, created_at AS createdAt, updated_at AS updatedAt FROM chats WHERE user_id = ? ORDER BY updated_at DESC LIMIT 100",
+      "SELECT chats.id, chats.title, chats.model, chats.created_at AS createdAt, chats.updated_at AS updatedAt, EXISTS (SELECT 1 FROM messages WHERE messages.chat_id = chats.id AND messages.role = 'assistant' AND messages.status = 'pending') AS hasPendingReply FROM chats WHERE chats.user_id = ? ORDER BY chats.updated_at DESC LIMIT 100",
     ).bind(user.id).all();
     return json({ chats: results });
   }
@@ -387,7 +412,7 @@ async function handleApi(request, env) {
     ).bind(chatId, user.id).first();
     if (!chat) return json({ error: "Conversation not found." }, 404);
     const { results } = await env.DB.prepare(
-      "SELECT id, role, content, created_at AS createdAt FROM messages WHERE chat_id = ? ORDER BY rowid ASC",
+      "SELECT id, role, content, status, created_at AS createdAt FROM messages WHERE chat_id = ? ORDER BY rowid ASC",
     ).bind(chatId).all();
     return json({ chat, messages: results });
   }
@@ -439,6 +464,13 @@ async function handleApi(request, env) {
       }
     }
 
+    const pendingReply = chatId
+      ? await env.DB.prepare(
+        "SELECT 1 FROM messages WHERE chat_id = ? AND role = 'assistant' AND status = 'pending' LIMIT 1",
+      ).bind(chatId).first()
+      : null;
+    if (pendingReply) return json({ error: "Wait for the current reply to finish before sending another message." }, 409);
+
     const entitlement = await env.DB.prepare(
       "UPDATE users SET trial_replies_used = CASE WHEN plan_expires_at > unixepoch() THEN trial_replies_used WHEN trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? THEN 1 ELSE trial_replies_used + 1 END, trial_window_started_at = CASE WHEN plan_expires_at > unixepoch() THEN trial_window_started_at WHEN trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? THEN unixepoch() ELSE trial_window_started_at END WHERE id = ? AND (plan_expires_at > unixepoch() OR trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? OR trial_replies_used < ?) RETURNING trial_replies_used AS trialUsed, trial_window_started_at AS trialWindowStartedAt, plan_expires_at AS paidUntil",
     ).bind(TRIAL_WINDOW_SECONDS, TRIAL_WINDOW_SECONDS, user.id, TRIAL_WINDOW_SECONDS, FREE_TRIAL_REPLIES).first();
@@ -479,63 +511,67 @@ async function handleApi(request, env) {
     }
 
     const userMessageId = editMessageId || crypto.randomUUID();
+    const assistantMessageId = crypto.randomUUID();
     if (!editMessageId) {
-      await env.DB.prepare("INSERT INTO messages (id, chat_id, role, content) VALUES (?, ?, 'user', ?)")
-        .bind(userMessageId, chatId, messageContent).run();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO messages (id, chat_id, role, content) VALUES (?, ?, 'user', ?)")
+          .bind(userMessageId, chatId, messageContent),
+        env.DB.prepare("INSERT INTO messages (id, chat_id, role, content, status) VALUES (?, ?, 'assistant', ?, 'pending')")
+          .bind(assistantMessageId, chatId, "DoomGPT is working on your reply..."),
+        env.DB.prepare("UPDATE chats SET updated_at = datetime('now'), model = ? WHERE id = ? AND user_id = ?")
+          .bind(model, chatId, user.id),
+      ]);
+    } else {
+      const earlierMessage = await env.DB.prepare(
+        "SELECT 1 FROM messages WHERE chat_id = ? AND rowid < ? LIMIT 1",
+      ).bind(chatId, targetMessage.messageOrder).first();
+      const title = earlierMessage ? chat.title : prompt.slice(0, 64);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE messages SET content = ? WHERE id = ? AND chat_id = ? AND role = 'user'")
+          .bind(messageContent, editMessageId, chatId),
+        env.DB.prepare("DELETE FROM messages WHERE chat_id = ? AND rowid > (SELECT rowid FROM messages WHERE id = ? AND chat_id = ?)")
+          .bind(chatId, editMessageId, chatId),
+        env.DB.prepare("INSERT INTO messages (id, chat_id, role, content, status) VALUES (?, ?, 'assistant', ?, 'pending')")
+          .bind(assistantMessageId, chatId, "DoomGPT is working on your reply..."),
+        env.DB.prepare("UPDATE chats SET title = ?, updated_at = datetime('now'), model = ? WHERE id = ? AND user_id = ?")
+          .bind(title, model, chatId, user.id),
+      ]);
+      chat.title = title;
     }
 
-    try {
-      const answer = await callDoomGPT(modelMessages, request.signal, env.AI);
-      if (request.signal.aborted) throw new DOMException("Request aborted.", "AbortError");
-
-      const assistantMessageId = crypto.randomUUID();
-      if (editMessageId) {
-        const earlierMessage = await env.DB.prepare(
-          "SELECT 1 FROM messages WHERE chat_id = ? AND rowid < ? LIMIT 1",
-        ).bind(chatId, targetMessage.messageOrder).first();
-        const title = earlierMessage ? chat.title : prompt.slice(0, 64);
-        await env.DB.batch([
-          env.DB.prepare("UPDATE messages SET content = ? WHERE id = ? AND chat_id = ? AND role = 'user'")
-            .bind(messageContent, editMessageId, chatId),
-          env.DB.prepare("DELETE FROM messages WHERE chat_id = ? AND rowid > (SELECT rowid FROM messages WHERE id = ? AND chat_id = ?)")
-            .bind(chatId, editMessageId, chatId),
-          env.DB.prepare("INSERT INTO messages (id, chat_id, role, content) VALUES (?, ?, 'assistant', ?)")
-            .bind(assistantMessageId, chatId, answer),
-          env.DB.prepare("UPDATE chats SET title = ?, updated_at = datetime('now'), model = ? WHERE id = ? AND user_id = ?")
-            .bind(title, model, chatId, user.id),
-        ]);
-        chat.title = title;
-      } else {
-        await env.DB.prepare("INSERT INTO messages (id, chat_id, role, content) VALUES (?, ?, 'assistant', ?)")
-          .bind(assistantMessageId, chatId, answer).run();
-        await env.DB.prepare("UPDATE chats SET updated_at = datetime('now'), model = ? WHERE id = ?")
-          .bind(model, chatId).run();
-      }
-      return json({
-        chat: { id: chatId, title: chat.title, model },
-        userMessage: { id: userMessageId, role: "user", content: messageContent },
-        assistantMessage: { id: assistantMessageId, role: "assistant", content: answer },
-        billing: await getBillingStatus(env, user.id),
-      });
-    } catch (error) {
-      if (!editMessageId) {
-        await env.DB.prepare("DELETE FROM messages WHERE id = ?").bind(userMessageId).run();
-      }
-      if (usedTrialReply) await releaseTrialReply(env, user.id);
-      if (request.signal.aborted) return json({ error: "Response stopped." }, 499);
-      console.error("DoomGPT API request failed:", error);
-      return json({ error: "DoomGPT could not reach its API. Please try again." }, 502);
+    const generation = generateChatReply(env, {
+      chatId,
+      userId: user.id,
+      assistantMessageId,
+      modelMessages,
+      usedTrialReply,
+    });
+    if (ctx?.waitUntil) {
+      ctx.waitUntil(generation);
+    } else {
+      await generation;
     }
+    return json({
+      chat: { id: chatId, title: chat.title, model },
+      userMessage: { id: userMessageId, role: "user", content: messageContent },
+      assistantMessage: {
+        id: assistantMessageId,
+        role: "assistant",
+        content: "DoomGPT is working on your reply...",
+        status: "pending",
+      },
+      billing: await getBillingStatus(env, user.id),
+    });
   }
 
   return json({ error: "Not found." }, 404);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     try {
       if (new URL(request.url).pathname.startsWith("/api/")) {
-        return await handleApi(request, env);
+        return await handleApi(request, env, ctx);
       }
       return env.ASSETS.fetch(request);
     } catch (error) {

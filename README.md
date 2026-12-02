@@ -29,9 +29,11 @@ Select **Listen · Orion** under an assistant reply to request MP3 audio from th
 
 ## Conversation controls
 
-Hold a text-only user message or select **Edit** to change it. Sending the edit replaces that turn and removes later messages; file-attached messages cannot be edited because file contents are not saved. Use **Regenerate** under the latest reply to request a new answer, or **Stop** while DoomGPT is generating to cancel it. Rename chats from the history list, and export a conversation as a Markdown file with the download button.
+Hold a text-only user message or select **Edit** to change it. Sending the edit replaces that turn and removes later messages; file-attached messages cannot be edited because file contents are not saved. Use **Regenerate** under the latest reply to request a new answer. Rename chats from the history list, and export a conversation as a Markdown file with the download button.
 
 Choose **Light** or **Dark** in Settings to switch the workspace theme. The preference is saved on the current device.
+
+Replies are saved as soon as they are queued and finish in the background, so you can switch chats or reload and return to the conversation while a reply is in progress. Enable **Reply notifications** in Settings to get a browser notification when a reply finishes. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
 
 PowerShell example:
 

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
-  ArrowUp, Check, CircleHelp, Copy, Download, Ellipsis, FileText, LoaderCircle, LogOut,
+  ArrowUp, Bell, Check, CircleHelp, Copy, Download, Ellipsis, FileText, LoaderCircle, LogOut,
   Menu, MessageSquare, Moon, Paperclip, Pencil, RefreshCw, Search, Settings2,
   ShieldCheck, Sparkles, Square, SquarePen, Sun, Trash2, Volume2, X,
 } from "lucide-react";
@@ -76,6 +76,9 @@ function App() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [notificationPermission, setNotificationPermission] = useState(
+    () => typeof Notification === "undefined" ? "unavailable" : Notification.permission,
+  );
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [billing, setBilling] = useState(null);
   const [billingLoading, setBillingLoading] = useState(false);
@@ -97,6 +100,8 @@ function App() {
   const speechAbortRef = useRef(null);
   const speechRequestIdRef = useRef(0);
   const chatAbortRef = useRef(null);
+  const activeChatIdRef = useRef(null);
+  const pendingChatIdsRef = useRef(new Set());
   const messageHoldTimerRef = useRef(null);
 
   useEffect(() => {
@@ -155,8 +160,68 @@ function App() {
 
   useEffect(() => {
     if (!user || user.offline) return;
-    api("/chats").then(({ chats: savedChats }) => setChats(savedChats)).catch((error) => setChatError(error.message));
+    let active = true;
+    async function syncChats() {
+      try {
+        const { chats: savedChats } = await api("/chats");
+        if (!active) return;
+        const pendingChatIds = new Set(savedChats.filter((chat) => chat.hasPendingReply).map((chat) => chat.id));
+        const completedChatIds = [...pendingChatIdsRef.current].filter((chatId) => !pendingChatIds.has(chatId));
+        pendingChatIdsRef.current = pendingChatIds;
+        setChats(savedChats);
+
+        for (const chatId of completedChatIds) {
+          try {
+            const data = await api(`/chats/${chatId}`);
+            if (!active) return;
+            if (activeChatIdRef.current === chatId) setMessages(data.messages);
+            const failed = data.messages.some((message) => message.status === "failed");
+            const title = failed ? "DoomGPT couldn't finish a reply" : "DoomGPT reply is ready";
+            const body = failed ? "Open your conversation to try again." : "Open your conversation to see the response.";
+            if (
+              typeof Notification !== "undefined"
+              && Notification.permission === "granted"
+              && !(document.visibilityState === "visible" && activeChatIdRef.current === chatId)
+            ) {
+              const registration = await navigator.serviceWorker?.getRegistration();
+              if (registration) {
+                await registration.showNotification(title, {
+                  body,
+                  icon: "/doomgpt-logo.svg",
+                  data: { chatId },
+                });
+              } else {
+                new Notification(title, { body });
+              }
+            }
+          } catch (error) {
+            console.error("Could not refresh a completed DoomGPT reply.", error);
+          }
+        }
+      } catch (error) {
+        if (active) setChatError(error.message);
+      }
+    }
+
+    syncChats();
+    const intervalId = window.setInterval(syncChats, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      pendingChatIdsRef.current.clear();
+    };
   }, [user]);
+
+  useEffect(() => {
+    activeChatIdRef.current = activeChatId;
+  }, [activeChatId]);
+
+  useEffect(() => {
+    const requestedChatId = new URLSearchParams(window.location.search).get("chatId");
+    if (!requestedChatId || !chats.some((chat) => chat.id === requestedChatId)) return;
+    window.history.replaceState({}, "", window.location.pathname);
+    openChat(requestedChatId);
+  }, [chats]);
 
   useEffect(() => {
     if (!user || user.offline) return;
@@ -246,7 +311,8 @@ function App() {
   }
 
   function beginEditingMessage(message) {
-    if (!canEditMessage(message) || sending) return;
+    if (!canEditMessage(message) || sending
+      || messages.some((item) => item.role === "assistant" && item.status === "pending")) return;
     if (documents.length) {
       setChatError("Remove pending files before editing a message.");
       return;
@@ -284,6 +350,7 @@ function App() {
   function startNewChat() {
     stopSpeech();
     cancelMessageEdit();
+    activeChatIdRef.current = null;
     setActiveChatId(null);
     setMessages([]);
     setChatError("");
@@ -295,6 +362,7 @@ function App() {
 
   async function openChat(chatId) {
     stopSpeech();
+    activeChatIdRef.current = chatId;
     setEditingMessageId("");
     setInput("");
     setActiveChatId(chatId);
@@ -304,7 +372,7 @@ function App() {
     setSidebarOpen(false);
     try {
       const data = await api(`/chats/${chatId}`);
-      setMessages(data.messages);
+      if (activeChatIdRef.current === chatId) setMessages(data.messages);
     } catch (error) {
       setChatError(error.message);
     }
@@ -312,13 +380,15 @@ function App() {
 
   async function sendMessage(event, sendOptions = {}) {
     event?.preventDefault();
+    const submittedFromChatId = activeChatId;
     const editMessageId = sendOptions.editMessageId || editingMessageId;
     const text = typeof sendOptions.text === "string" ? sendOptions.text.trim() : input.trim();
     if (editMessageId && documents.length) {
       setChatError("Remove pending files before editing a message.");
       return;
     }
-    if ((!text && !documents.length) || sending || documentProcessing) return;
+    if ((!text && !documents.length) || sending || documentProcessing
+      || messages.some((message) => message.role === "assistant" && message.status === "pending")) return;
     stopSpeech();
     const prompt = text || `Please summarize the attached file${documents.length === 1 ? "" : "s"}.`;
     const documentNames = documents.map(({ name }) => name.replace(/[\r\n]/g, " ").slice(0, 255));
@@ -355,14 +425,18 @@ function App() {
         }),
         signal: controller.signal,
       });
-      setActiveChatId(result.chat.id);
-      if (editMessageId) {
-        const editIndex = previousMessages.findIndex(({ id }) => id === editMessageId);
-        const earlierMessages = editIndex < 0 ? previousMessages : previousMessages.slice(0, editIndex);
-        setMessages([...earlierMessages, result.userMessage, result.assistantMessage]);
-        setEditingMessageId("");
-      } else {
-        setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
+      pendingChatIdsRef.current.add(result.chat.id);
+      if (activeChatIdRef.current === submittedFromChatId) {
+        activeChatIdRef.current = result.chat.id;
+        setActiveChatId(result.chat.id);
+        if (editMessageId) {
+          const editIndex = previousMessages.findIndex(({ id }) => id === editMessageId);
+          const earlierMessages = editIndex < 0 ? previousMessages : previousMessages.slice(0, editIndex);
+          setMessages([...earlierMessages, result.userMessage, result.assistantMessage]);
+          setEditingMessageId("");
+        } else {
+          setMessages([...previousMessages, result.userMessage, result.assistantMessage]);
+        }
       }
       setBilling(result.billing);
       setDocuments([]);
@@ -371,9 +445,11 @@ function App() {
         ...current.filter((chat) => chat.id !== result.chat.id),
       ]);
     } catch (error) {
-      setMessages(previousMessages);
-      setInput(text);
-      if (editMessageId) setEditingMessageId(editMessageId);
+      if (activeChatIdRef.current === submittedFromChatId) {
+        setMessages(previousMessages);
+        setInput(text);
+        if (editMessageId) setEditingMessageId(editMessageId);
+      }
       if (controller.signal.aborted) {
         setChatError("Response generation stopped. You can try again.");
       } else if (error.status === 402) {
@@ -390,8 +466,17 @@ function App() {
     }
   }
 
-  function stopGeneration() {
-    chatAbortRef.current?.abort();
+  async function enableNotifications() {
+    if (typeof Notification === "undefined") {
+      setNotificationPermission("unavailable");
+      return;
+    }
+    try {
+      setNotificationPermission(await Notification.requestPermission());
+    } catch (error) {
+      console.error("Could not request notification permission.", error);
+      setNotificationPermission("denied");
+    }
   }
 
   async function addFiles(event) {
@@ -630,6 +715,7 @@ function App() {
   }
 
   const filteredChats = chats.filter((chat) => chat.title.toLowerCase().includes(search.toLowerCase()));
+  const replyPending = messages.some((message) => message.role === "assistant" && message.status === "pending");
   let latestUserMessage = null;
   const precedingUserMessages = messages.map((message) => {
     const precedingUserMessage = latestUserMessage;
@@ -705,7 +791,7 @@ function App() {
                 </form>
               ) : (
                 <>
-                  <button className="history-open" onClick={() => openChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span></button>
+                  <button className="history-open" onClick={() => openChat(chat.id)}><MessageSquare size={15} /><span>{chat.title}</span>{chat.hasPendingReply && <span className="pending-indicator" aria-label="Reply in progress" />}</button>
                   <div className="history-actions">
                     <button className="history-rename" aria-label={`Rename ${chat.title}`} onClick={() => startRenamingChat(chat)}><Pencil size={14} /></button>
                     <button className="history-delete" aria-label={`Delete ${chat.title}`} onClick={() => deleteChat(chat.id)}><Trash2 size={14} /></button>
@@ -771,8 +857,11 @@ function App() {
                     <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
                     <div className="message-content">
                       <div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div>
-                      <div className="markdown-body"><ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown></div>
-                      {message.role === "assistant" && (
+                      <div className="markdown-body">{message.status !== "pending" && <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>}</div>
+                      {message.role === "assistant" && message.status === "pending" && (
+                        <div className="message-status" role="status"><span className="thinking-state"><span /><span /><span /></span>Working in the background...</div>
+                      )}
+                      {message.role === "assistant" && message.status !== "pending" && message.status !== "failed" && (
                         <div className="message-actions">
                           <button onClick={() => copyMessage(message)}>{copiedId === message.id ? <Check size={14} /> : <Copy size={14} />}{copiedId === message.id ? "Copied" : "Copy"}</button>
                           <button type="button" onClick={() => toggleSpeech(message)} aria-label={speechPlayingId === message.id ? "Stop Orion voice" : "Listen with Orion"} title={speechPlayingId === message.id ? "Stop voice playback" : "Listen with Orion"}>
@@ -797,7 +886,7 @@ function App() {
                           <button
                             type="button"
                             onClick={() => beginEditingMessage(message)}
-                            disabled={!editable || sending || documentProcessing}
+                            disabled={!editable || sending || documentProcessing || replyPending}
                             aria-label={editable ? "Edit message" : "Messages with files cannot be edited"}
                             title={editable ? "Edit message" : "Files aren't retained; send a new message to edit this turn"}
                           >
@@ -831,16 +920,16 @@ function App() {
             {documents.length > 0 && <small className="document-disclosure">Readable text is sent with this reply. Binary files are not uploaded or analyzed; only their name, type, and size are sent. File contents are not saved to chat history.</small>}
           </div>}
           <form className="composer" onSubmit={sendMessage}>
-            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : editingMessageId ? "Edit your message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode || sending} />
+            <textarea ref={inputRef} value={input} onChange={(event) => setInput(event.target.value)} onKeyDown={(event) => { if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); sendMessage(); } }} placeholder={offlineMode ? "Reconnect to send a message..." : replyPending ? "DoomGPT is finishing your reply..." : editingMessageId ? "Edit your message..." : "Ask about ethical cybersecurity..."} rows={1} maxLength={8000} aria-label="Message DoomGPT" disabled={offlineMode || sending || replyPending} />
             <div className="composer-tools">
               <span className="composer-hint"><span className="composer-indicator" /> AI CAN MAKE MISTAKES. CHECK IMPORTANT INFO.</span>
               <div className="composer-actions">
-                <input ref={documentInputRef} className="document-input" type="file" multiple onChange={addFiles} disabled={sending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
-                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach file" title="Attach file"><Paperclip size={16} /></button>
+                <input ref={documentInputRef} className="document-input" type="file" multiple onChange={addFiles} disabled={sending || replyPending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} />
+                <button type="button" className="document-button" onClick={() => documentInputRef.current?.click()} disabled={sending || replyPending || editingMessageId || documentProcessing || offlineMode || documents.length >= MAX_DOCUMENT_COUNT} aria-label="Attach file" title="Attach file"><Paperclip size={16} /></button>
                 {sending ? (
-                  <button type="button" className="stop-button" onClick={stopGeneration} aria-label="Stop generating" title="Stop generating"><Square size={13} /></button>
+                  <button type="button" className="stop-button" disabled aria-label="Sending message" title="Sending message"><LoaderCircle size={14} /></button>
                 ) : (
-                  <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || documentProcessing || offlineMode} aria-label="Send message"><ArrowUp size={18} /></button>
+                  <button type="submit" className={`send-button ${input.trim() || documents.length ? "ready" : ""}`} disabled={(!input.trim() && !documents.length) || documentProcessing || offlineMode || replyPending} aria-label="Send message"><ArrowUp size={18} /></button>
                 )}
               </div>
             </div>
@@ -872,6 +961,12 @@ function App() {
             <button className="theme-toggle" type="button" onClick={() => saveTheme(theme === "dark" ? "light" : "dark")} aria-pressed={theme === "light"}>
               {theme === "dark" ? <Moon size={14} /> : <Sun size={14} />}
               {theme === "dark" ? "Dark" : "Light"}
+            </button>
+          </div>
+          <div className="settings-row">
+            <div><strong>Reply notifications</strong><small>{notificationPermission === "granted" ? "You will be notified when a reply finishes in the background." : notificationPermission === "denied" ? "Notifications are blocked in your browser settings." : notificationPermission === "unavailable" ? "Notifications are not available in this browser." : "Allow notifications to know when a background reply is ready."}</small></div>
+            <button className="theme-toggle" type="button" onClick={enableNotifications} disabled={notificationPermission === "granted" || notificationPermission === "unavailable"}>
+              <Bell size={14} />{notificationPermission === "granted" ? "Enabled" : notificationPermission === "denied" ? "Blocked" : "Enable"}
             </button>
           </div>
           {themeError && <p className="theme-error" role="status">{themeError}</p>}

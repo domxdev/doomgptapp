@@ -1,9 +1,32 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { callDoomGPT } from "./index.js";
+import { callDoomGPT, generateChatReply } from "./index.js";
 
 const originalFetch = globalThis.fetch;
 const messages = [{ role: "user", content: "Hello" }];
+
+function makeDatabaseMock() {
+  const statements = [];
+  return {
+    statements,
+    prepare(query) {
+      return {
+        query,
+        values: [],
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+        async run() {
+          statements.push({ query: this.query, values: this.values });
+        },
+      };
+    },
+    async batch(batchStatements) {
+      statements.push(...batchStatements.map(({ query, values }) => ({ query, values })));
+    },
+  };
+}
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
@@ -72,4 +95,43 @@ test("does not fail over after the caller cancels", async () => {
 
   await assert.rejects(callDoomGPT(messages, controller.signal), { name: "AbortError" });
   assert.equal(callCount, 1);
+});
+
+test("persists a completed background reply", async () => {
+  globalThis.fetch = async () => Response.json({ response: "Saved reply." });
+  const DB = makeDatabaseMock();
+
+  await generateChatReply({ DB }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    modelMessages: messages,
+    usedTrialReply: false,
+  });
+
+  assert.equal(DB.statements.length, 2);
+  assert.match(DB.statements[0].query, /status = 'complete'/);
+  assert.deepEqual(DB.statements[0].values, ["Saved reply.", "reply-1", "chat-1"]);
+  assert.match(DB.statements[1].query, /UPDATE chats/);
+});
+
+test("marks a failed background reply and refunds its trial reply", async () => {
+  globalThis.fetch = async () => new Response("Unavailable.", { status: 503 });
+  const DB = makeDatabaseMock();
+
+  await generateChatReply({ DB }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    modelMessages: messages,
+    usedTrialReply: true,
+  });
+
+  assert.match(DB.statements[0].query, /status = 'failed'/);
+  assert.deepEqual(DB.statements[0].values, [
+    "I couldn't complete this reply. Please send your message again.",
+    "reply-1",
+    "chat-1",
+  ]);
+  assert.match(DB.statements[1].query, /trial_replies_used = MAX/);
 });
