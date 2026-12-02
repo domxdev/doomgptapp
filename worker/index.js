@@ -12,16 +12,9 @@ const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 8000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
-  "doomgpt-3.9": [
-    "https://doomgpt-api.domx28718.workers.dev",
-    "https://ai.doomgpt1.workers.dev",
-  ],
-  "doomgpt-5.0": [
-    "https://ai.doomgpt1.workers.dev",
-    "https://doomgpt-api.domx28718.workers.dev",
-  ],
+  "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
+  "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
-const WORKERS_AI_MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
 
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -121,7 +114,7 @@ export async function generateChatReply(env, {
   usedTrialReply,
 }) {
   try {
-    const answer = await callDoomGPT(modelMessages, new AbortController().signal, env.AI, model);
+    const answer = await callDoomGPT(modelMessages, new AbortController().signal, model);
     await env.DB.batch([
       env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
         .bind(answer, assistantMessageId, chatId),
@@ -173,9 +166,9 @@ function isSameOrigin(request) {
   }
 }
 
-export async function callDoomGPT(messages, requestSignal, ai, model = DEFAULT_CHAT_MODEL) {
+export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL) {
   if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
-  const apiUrls = CHAT_MODELS[model];
+  const apiUrl = CHAT_MODELS[model];
   const modelMessages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...messages,
@@ -185,61 +178,19 @@ export async function callDoomGPT(messages, requestSignal, ai, model = DEFAULT_C
     return `${speaker}:\n${content}`;
   }).join("\n\n");
 
-  let lastError;
-  for (let index = 0; index < apiUrls.length; index += 1) {
-    const apiUrl = apiUrls[index];
-    try {
-      const response = await fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
-        signal: AbortSignal.any([requestSignal, AbortSignal.timeout(CHAT_API_TIMEOUT_MS)]),
-      });
-      if (!response.ok) {
-        const error = new Error(`DoomGPT API returned HTTP ${response.status}.`);
-        error.status = response.status;
-        throw error;
-      }
+  const response = await fetch(apiUrl, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ prompt }),
+    signal: AbortSignal.any([requestSignal, AbortSignal.timeout(CHAT_API_TIMEOUT_MS)]),
+  });
+  if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
-      const data = await response.json();
-      const answer = [data?.response, data?.reply, data?.content, data?.message]
-        .find((value) => typeof value === "string" && value.trim());
-      if (!answer) throw new Error("DoomGPT API returned no reply.");
-      return answer.trim();
-    } catch (error) {
-      lastError = error;
-      if (requestSignal.aborted) throw error;
-      if (index < apiUrls.length - 1) {
-        console.warn("DoomGPT API unavailable; trying the next endpoint.", { apiUrl, status: error.status });
-      }
-    }
-  }
-
-  if (ai) {
-    if (requestSignal.aborted) throw lastError;
-    try {
-      console.warn("DoomGPT API endpoints unavailable; trying Cloudflare Workers AI.", {
-        model: WORKERS_AI_MODEL,
-      });
-      const result = await ai.run(WORKERS_AI_MODEL, {
-        messages: modelMessages,
-        max_tokens: 1024,
-      });
-      if (requestSignal.aborted) throw new DOMException("Request aborted.", "AbortError");
-      const answer = typeof result?.response === "string" ? result.response.trim() : "";
-      if (!answer) throw new Error("Cloudflare Workers AI returned no reply.");
-      return answer;
-    } catch (error) {
-      if (requestSignal.aborted) throw error;
-      console.error("Cloudflare Workers AI fallback failed.", {
-        model: WORKERS_AI_MODEL,
-        error: error.message,
-      });
-      lastError = error;
-    }
-  }
-
-  throw lastError || new Error("DoomGPT API endpoints are unavailable.");
+  const data = await response.json();
+  const answer = [data?.response, data?.reply, data?.content, data?.message]
+    .find((value) => typeof value === "string" && value.trim());
+  if (!answer) throw new Error("DoomGPT API returned no reply.");
+  return answer.trim();
 }
 
 async function handleApi(request, env, ctx) {

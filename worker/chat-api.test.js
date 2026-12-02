@@ -32,72 +32,31 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("fails over when the preferred API returns a timeout", async () => {
+test("does not try another API when the selected API fails", async () => {
   let callCount = 0;
   globalThis.fetch = async () => {
     callCount += 1;
-    return callCount === 1
-      ? new Response("Request timed out.", { status: 408 })
-      : Response.json({ response: "Recovered response." });
+    return new Response("Unavailable.", { status: 503 });
   };
 
-  const answer = await callDoomGPT(messages, new AbortController().signal);
-
-  assert.equal(answer, "Recovered response.");
-  assert.equal(callCount, 2);
+  await assert.rejects(callDoomGPT(messages, new AbortController().signal), /HTTP 503/);
+  assert.equal(callCount, 1);
 });
 
-test("prioritizes the API selected by the chat model", async () => {
+test("routes each chat model only to its assigned API", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);
     return Response.json({ response: "Fast response." });
   };
 
-  await callDoomGPT(messages, new AbortController().signal, undefined, "doomgpt-3.9");
-  await callDoomGPT(messages, new AbortController().signal, undefined, "doomgpt-5.0");
+  await callDoomGPT(messages, new AbortController().signal, "doomgpt-3.9");
+  await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
 
   assert.deepEqual(requestedUrls, [
     "https://doomgpt-api.domx28718.workers.dev",
     "https://ai.doomgpt1.workers.dev",
   ]);
-});
-
-test("fails over when an endpoint rejects its credentials", async () => {
-  let callCount = 0;
-  globalThis.fetch = async () => {
-    callCount += 1;
-    return callCount === 1
-      ? new Response("Unauthorized.", { status: 401 })
-      : Response.json({ reply: "Backup response." });
-  };
-
-  const answer = await callDoomGPT(messages, new AbortController().signal);
-
-  assert.equal(answer, "Backup response.");
-  assert.equal(callCount, 2);
-});
-
-test("uses Cloudflare Workers AI when both configured APIs fail", async () => {
-  let fetchCount = 0;
-  let aiCall;
-  globalThis.fetch = async () => {
-    fetchCount += 1;
-    return new Response("Unavailable.", { status: 503 });
-  };
-  const ai = {
-    async run(model, input) {
-      aiCall = { model, input };
-      return { response: "Cloudflare fallback response." };
-    },
-  };
-
-  const answer = await callDoomGPT(messages, new AbortController().signal, ai);
-
-  assert.equal(answer, "Cloudflare fallback response.");
-  assert.equal(fetchCount, 2);
-  assert.equal(aiCall.model, "@cf/meta/llama-3.3-70b-instruct-fp8-fast");
-  assert.deepEqual(aiCall.input.messages.map(({ role }) => role), ["system", "user"]);
 });
 
 test("does not fail over after the caller cancels", async () => {
