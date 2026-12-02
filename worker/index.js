@@ -9,9 +9,10 @@ const TRIAL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
+const CHAT_API_TIMEOUT_MS = 8000;
 const CHAT_API_URLS = [
-  "https://doomgpt-api.domx28718.workers.dev",
   "https://ai.doomgpt1.workers.dev",
+  "https://doomgpt-api.domx28718.workers.dev",
 ];
 const WORKERS_AI_MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 
@@ -178,7 +179,7 @@ export async function callDoomGPT(messages, requestSignal, ai) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
-        signal: AbortSignal.any([requestSignal, AbortSignal.timeout(30000)]),
+        signal: AbortSignal.any([requestSignal, AbortSignal.timeout(CHAT_API_TIMEOUT_MS)]),
       });
       if (!response.ok) {
         const error = new Error(`DoomGPT API returned HTTP ${response.status}.`);
@@ -195,7 +196,7 @@ export async function callDoomGPT(messages, requestSignal, ai) {
       lastError = error;
       if (requestSignal.aborted) throw error;
       if (index < CHAT_API_URLS.length - 1) {
-        console.warn("DoomGPT API unavailable; trying the backup endpoint.", { apiUrl, status: error.status });
+        console.warn("DoomGPT API unavailable; trying the next endpoint.", { apiUrl, status: error.status });
       }
     }
   }

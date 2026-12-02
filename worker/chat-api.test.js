@@ -32,7 +32,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("fails over when the primary API returns a timeout", async () => {
+test("fails over when the preferred API returns a timeout", async () => {
   let callCount = 0;
   globalThis.fetch = async () => {
     callCount += 1;
@@ -45,6 +45,18 @@ test("fails over when the primary API returns a timeout", async () => {
 
   assert.equal(answer, "Recovered response.");
   assert.equal(callCount, 2);
+});
+
+test("tries the faster backup API first", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
+    return Response.json({ response: "Fast response." });
+  };
+
+  await callDoomGPT(messages, new AbortController().signal);
+
+  assert.equal(requestedUrls[0], "https://ai.doomgpt1.workers.dev");
 });
 
 test("fails over when an endpoint rejects its credentials", async () => {
