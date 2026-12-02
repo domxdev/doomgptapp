@@ -282,6 +282,24 @@ function App() {
   }, [user]);
 
   useEffect(() => {
+    if (!user || user.offline || billing?.isPaid || !billing?.trialResetsAt) return;
+    let active = true;
+    const resetDelay = Math.max(0, billing.trialResetsAt * 1000 - Date.now() + 1000);
+    const timeoutId = window.setTimeout(() => {
+      api("/billing/status").then(({ billing: status }) => {
+        if (active) setBilling(status);
+      }).catch((error) => {
+        if (active) setBillingError(error.message);
+      });
+    }, resetDelay);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timeoutId);
+    };
+  }, [user, billing?.isPaid, billing?.trialResetsAt]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
 
@@ -888,7 +906,16 @@ function App() {
           </div>
           <div className="topbar-right">
             {messages.length > 0 && <button className="icon-button topbar-export" aria-label="Export conversation as Markdown" title="Export Markdown" onClick={exportConversation}><Download size={16} /></button>}
-            {billing && <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>{billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining} FREE LEFT`}</button>}
+            {billing && <div className="plan-status">
+              <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>
+                {billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining}/${billing.trialLimit} TODAY`}
+              </button>
+              {!billing.isPaid && !billingLoading && <small className="plan-renewal">
+                {billing.trialResetsAt
+                  ? `Renews ${new Date(billing.trialResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                  : "Renews 24h after first request"}
+              </small>}
+            </div>}
             <span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span>
             <button className="icon-button topbar-help" aria-label="Help" title="Help"><CircleHelp size={17} /></button>
           </div>
@@ -1020,7 +1047,7 @@ function App() {
           <div className="settings-row">
             <div>
               <strong>Plan</strong>
-              <small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 5} free replies left in this 7-day period${billing?.trialResetsAt ? ` · resets ${new Date(billing.trialResetsAt * 1000).toLocaleDateString()}` : ""}`}</small>
+              <small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 15} of ${billing?.trialLimit ?? 15} free requests left today${billing?.trialResetsAt ? ` · renews ${new Date(billing.trialResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : " · renews 24h after first request"}`}</small>
             </div>
             <button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button>
           </div>
@@ -1045,7 +1072,7 @@ function App() {
         </section>
       </div>}
 
-      {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Get full access to DoomGPT after your five free replies every 7 days."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
+      {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Get full access to DoomGPT after your 15 free replies for the day."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
     </div>
   );
 }

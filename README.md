@@ -1,6 +1,6 @@
 # DoomGPT
 
-DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. New accounts get five successful AI replies in each rolling 7-day period; each period starts with the first reply. A verified Paystack payment of NGN 12,000 adds 30 days of access.
+DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. Free accounts get 15 successful AI replies per rolling 24-hour period; the period starts with the first reply, and the app shows the next renewal time. A verified Paystack payment of NGN 12,000 adds 30 days of access.
 
 ## Run locally
 

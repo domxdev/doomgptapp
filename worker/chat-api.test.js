@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { callDoomGPT, generateChatReply } from "./index.js";
+import { callDoomGPT, generateChatReply, getBillingStatus } from "./index.js";
 
 const originalFetch = globalThis.fetch;
 const messages = [{ role: "user", content: "Hello" }];
@@ -150,4 +150,54 @@ test("marks a failed background reply and refunds its trial reply", async () => 
     "chat-1",
   ]);
   assert.match(DB.statements[1].query, /trial_replies_used = MAX/);
+});
+
+test("reports the 15-request limit and its rolling 24-hour renewal", async () => {
+  const trialWindowStartedAt = Math.floor(Date.now() / 1000) - 60;
+  const DB = {
+    prepare() {
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          return {
+            trialUsed: 3,
+            trialWindowStartedAt,
+            paidUntil: 0,
+          };
+        },
+      };
+    },
+  };
+
+  const billing = await getBillingStatus({ DB }, "user-1");
+
+  assert.equal(billing.trialLimit, 15);
+  assert.equal(billing.trialRemaining, 12);
+  assert.equal(billing.trialResetsAt, trialWindowStartedAt + 24 * 60 * 60);
+});
+
+test("renews the 15-request allowance after 24 hours", async () => {
+  const DB = {
+    prepare() {
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          return {
+            trialUsed: 15,
+            trialWindowStartedAt: Math.floor(Date.now() / 1000) - 24 * 60 * 60 - 1,
+            paidUntil: 0,
+          };
+        },
+      };
+    },
+  };
+
+  const billing = await getBillingStatus({ DB }, "user-1");
+
+  assert.equal(billing.trialRemaining, 15);
+  assert.equal(billing.trialResetsAt, null);
 });

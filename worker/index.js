@@ -4,8 +4,8 @@ const COOKIE_NAME = "doomgpt_session";
 const SESSION_DAYS = 30;
 const PASSWORD_ITERATIONS = 100000;
 const MAX_MESSAGE_LENGTH = 8000;
-const FREE_TRIAL_REPLIES = 5;
-const TRIAL_WINDOW_SECONDS = 7 * 24 * 60 * 60;
+const FREE_TRIAL_REPLIES = 15;
+const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
@@ -85,7 +85,7 @@ function randomHex(length = 32) {
 }
 
 
-async function getBillingStatus(env, userId) {
+export async function getBillingStatus(env, userId) {
   const account = await env.DB.prepare(
     "SELECT trial_replies_used AS trialUsed, trial_window_started_at AS trialWindowStartedAt, plan_expires_at AS paidUntil FROM users WHERE id = ?",
   ).bind(userId).first();
@@ -505,7 +505,7 @@ async function handleApi(request, env, ctx) {
     ).bind(TRIAL_WINDOW_SECONDS, TRIAL_WINDOW_SECONDS, user.id, TRIAL_WINDOW_SECONDS, FREE_TRIAL_REPLIES).first();
     if (!entitlement) {
       return json({
-        error: "Your free replies for this 7-day period are used. Try again after the reset or upgrade.",
+        error: "You've used all 15 free requests for this 24-hour period. Try again after it renews or upgrade.",
         billing: await getBillingStatus(env, user.id),
       }, 402);
     }
