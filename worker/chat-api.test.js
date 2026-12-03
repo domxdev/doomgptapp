@@ -90,6 +90,7 @@ test("uses Cloudflare Workers AI when both APIs fail", async () => {
   ]);
   assert.equal(aiCall.model, "@cf/mistral/mistral-7b-instruct-v0.1");
   assert.deepEqual(aiCall.input.messages.map(({ role }) => role), ["system", "user"]);
+  assert.equal(aiCall.input.max_tokens, 128);
 });
 
 test("routes each chat model only to its assigned API", async () => {
@@ -108,19 +109,25 @@ test("routes each chat model only to its assigned API", async () => {
   ]);
 });
 
-test("tries the other API when the selected API times out", async () => {
+test("times out a stalled API and tries the other API", async () => {
   const requestedUrls = [];
+  const originalSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, delay, ...args) => (
+    originalSetTimeout(callback, delay === 8000 ? 0 : delay, ...args)
+  );
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);
-    if (requestedUrls.length === 1) {
-      throw new DOMException("The operation timed out.", "TimeoutError");
-    }
+    if (requestedUrls.length === 1) return new Promise(() => {});
     return Response.json({ response: "Recovered response." });
   };
 
-  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+  try {
+    const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+    assert.equal(answer, "Recovered response.");
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
 
-  assert.equal(answer, "Recovered response.");
   assert.deepEqual(requestedUrls, [
     "https://ai.doomgpt1.workers.dev",
     "https://doomgpt-api.domx28718.workers.dev",
