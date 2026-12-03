@@ -9,6 +9,7 @@ const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
+const CHAT_API_TIMEOUT_MS = 8_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
   "doomgpt-3.9": "doomapi.2gpt.workers.dev",
@@ -183,13 +184,25 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
   let lastError;
   for (let index = 0; index < apiUrls.length; index += 1) {
     const apiUrl = apiUrls[index];
+    const apiController = new AbortController();
+    let timeoutId;
+    const abortFromCaller = () => apiController.abort(requestSignal.reason);
     try {
-      const response = await fetch(apiUrl, {
+      if (requestSignal.aborted) throw requestSignal.reason || new DOMException("Request aborted.", "AbortError");
+      requestSignal.addEventListener("abort", abortFromCaller, { once: true });
+      const request = fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
-        signal: requestSignal,
+        signal: apiController.signal,
       });
+      const timeout = new Promise((_, reject) => {
+        timeoutId = setTimeout(() => {
+          apiController.abort();
+          reject(new DOMException("DoomGPT API request timed out.", "TimeoutError"));
+        }, CHAT_API_TIMEOUT_MS);
+      });
+      const response = await Promise.race([request, timeout]);
       if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
       const data = await response.json();
@@ -206,6 +219,9 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
           error: error.message,
         });
       }
+    } finally {
+      requestSignal.removeEventListener("abort", abortFromCaller);
+      clearTimeout(timeoutId);
     }
   }
 

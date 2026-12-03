@@ -83,6 +83,31 @@ test("routes each chat model only to its assigned API", async () => {
   ]);
 });
 
+test("times out a stalled API and tries the other API", async () => {
+  const requestedUrls = [];
+  const originalSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, delay, ...args) => (
+    originalSetTimeout(callback, delay === 8000 ? 0 : delay, ...args)
+  );
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) return new Promise(() => {});
+    return Response.json({ response: "Recovered response." });
+  };
+
+  try {
+    const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+    assert.equal(answer, "Recovered response.");
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
+});
+
 test("does not fail over after the caller cancels", async () => {
   const controller = new AbortController();
   controller.abort();
@@ -93,7 +118,7 @@ test("does not fail over after the caller cancels", async () => {
   };
 
   await assert.rejects(callDoomGPT(messages, controller.signal), { name: "AbortError" });
-  assert.equal(callCount, 1);
+  assert.equal(callCount, 0);
 });
 
 test("persists a completed background reply", async () => {
