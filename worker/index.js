@@ -15,8 +15,6 @@ const CHAT_MODELS = {
   "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
   "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
-const WORKERS_AI_MODEL = "@cf/ibm-granite/granite-4.0-h-micro";
-
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
 }
@@ -115,7 +113,7 @@ export async function generateChatReply(env, {
   usedTrialReply,
 }) {
   try {
-    const answer = await callDoomGPT(modelMessages, new AbortController().signal, model, env.AI);
+    const answer = await callDoomGPT(modelMessages, new AbortController().signal, model);
     await env.DB.batch([
       env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
         .bind(answer, assistantMessageId, chatId),
@@ -167,7 +165,7 @@ function isSameOrigin(request) {
   }
 }
 
-export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL, ai) {
+export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL) {
   if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
   const preferredApi = CHAT_MODELS[model];
   const apiUrls = [
@@ -220,31 +218,6 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
       }
     } finally {
       clearTimeout(timeoutId);
-    }
-  }
-
-  if (ai) {
-    if (requestSignal.aborted) throw lastError;
-    try {
-      console.warn("DoomGPT APIs unavailable; trying Cloudflare Workers AI.", {
-        model: WORKERS_AI_MODEL,
-      });
-      const result = await ai.run(WORKERS_AI_MODEL, {
-        messages: modelMessages,
-        max_tokens: 128,
-      });
-      if (requestSignal.aborted) throw new DOMException("Request aborted.", "AbortError");
-      const answer = [result?.response, result?.choices?.[0]?.message?.content]
-        .find((value) => typeof value === "string" && value.trim())?.trim();
-      if (!answer) throw new Error("Cloudflare Workers AI returned no reply.");
-      return answer;
-    } catch (error) {
-      if (requestSignal.aborted) throw error;
-      console.error("Cloudflare Workers AI fallback failed.", {
-        model: WORKERS_AI_MODEL,
-        error: error.message,
-      });
-      lastError = error;
     }
   }
 
