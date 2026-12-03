@@ -59,6 +59,19 @@ test("routes each chat model only to its assigned API", async () => {
   ]);
 });
 
+test("does not apply an API timeout", async () => {
+  const controller = new AbortController();
+  let requestSignal;
+  globalThis.fetch = async (_url, options) => {
+    requestSignal = options.signal;
+    return Response.json({ response: "Reply." });
+  };
+
+  await callDoomGPT(messages, controller.signal);
+
+  assert.equal(requestSignal, controller.signal);
+});
+
 test("does not fail over after the caller cancels", async () => {
   const controller = new AbortController();
   controller.abort();
