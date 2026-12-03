@@ -67,6 +67,31 @@ test("fails after both configured APIs fail", async () => {
   ]);
 });
 
+test("uses Cloudflare Workers AI when both APIs fail", async () => {
+  const requestedUrls = [];
+  let aiCall;
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
+    return new Response("Unavailable.", { status: 503 });
+  };
+  const ai = {
+    async run(model, input) {
+      aiCall = { model, input };
+      return { response: "Cloudflare fallback response." };
+    },
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0", ai);
+
+  assert.equal(answer, "Cloudflare fallback response.");
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
+  assert.equal(aiCall.model, "@cf/mistral/mistral-7b-instruct-v0.1");
+  assert.deepEqual(aiCall.input.messages.map(({ role }) => role), ["system", "user"]);
+});
+
 test("routes each chat model only to its assigned API", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url) => {
@@ -83,17 +108,23 @@ test("routes each chat model only to its assigned API", async () => {
   ]);
 });
 
-test("does not impose a timeout on the API request", async () => {
-  const controller = new AbortController();
-  let requestSignal;
-  globalThis.fetch = async (_url, options) => {
-    requestSignal = options.signal;
-    return Response.json({ response: "Reply." });
+test("tries the other API when the selected API times out", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }
+    return Response.json({ response: "Recovered response." });
   };
 
-  await callDoomGPT(messages, controller.signal);
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
 
-  assert.equal(requestSignal, controller.signal);
+  assert.equal(answer, "Recovered response.");
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
 });
 
 test("does not fail over after the caller cancels", async () => {

@@ -9,11 +9,13 @@ const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
+const CHAT_API_TIMEOUT_MS = 20_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
   "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
   "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
+const WORKERS_AI_MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
 
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -113,7 +115,7 @@ export async function generateChatReply(env, {
   usedTrialReply,
 }) {
   try {
-    const answer = await callDoomGPT(modelMessages, new AbortController().signal, model);
+    const answer = await callDoomGPT(modelMessages, new AbortController().signal, model, env.AI);
     await env.DB.batch([
       env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
         .bind(answer, assistantMessageId, chatId),
@@ -165,7 +167,7 @@ function isSameOrigin(request) {
   }
 }
 
-export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL) {
+export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL, ai) {
   if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
   const preferredApi = CHAT_MODELS[model];
   const apiUrls = [
@@ -189,7 +191,7 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
-        signal: requestSignal,
+        signal: AbortSignal.any([requestSignal, AbortSignal.timeout(CHAT_API_TIMEOUT_MS)]),
       });
       if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
@@ -207,6 +209,30 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
           error: error.message,
         });
       }
+    }
+  }
+
+  if (ai) {
+    if (requestSignal.aborted) throw lastError;
+    try {
+      console.warn("DoomGPT APIs unavailable; trying Cloudflare Workers AI.", {
+        model: WORKERS_AI_MODEL,
+      });
+      const result = await ai.run(WORKERS_AI_MODEL, {
+        messages: modelMessages,
+        max_tokens: 1024,
+      });
+      if (requestSignal.aborted) throw new DOMException("Request aborted.", "AbortError");
+      const answer = typeof result?.response === "string" ? result.response.trim() : "";
+      if (!answer) throw new Error("Cloudflare Workers AI returned no reply.");
+      return answer;
+    } catch (error) {
+      if (requestSignal.aborted) throw error;
+      console.error("Cloudflare Workers AI fallback failed.", {
+        model: WORKERS_AI_MODEL,
+        error: error.message,
+      });
+      lastError = error;
     }
   }
 
