@@ -83,17 +83,23 @@ test("routes each chat model only to its assigned API", async () => {
   ]);
 });
 
-test("does not apply an API timeout", async () => {
-  const controller = new AbortController();
-  let requestSignal;
-  globalThis.fetch = async (_url, options) => {
-    requestSignal = options.signal;
-    return Response.json({ response: "Reply." });
+test("tries the other API when the selected API times out", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
+    if (requestedUrls.length === 1) {
+      throw new DOMException("The operation timed out.", "TimeoutError");
+    }
+    return Response.json({ response: "Recovered response." });
   };
 
-  await callDoomGPT(messages, controller.signal);
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
 
-  assert.equal(requestSignal, controller.signal);
+  assert.equal(answer, "Recovered response.");
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
 });
 
 test("does not fail over after the caller cancels", async () => {

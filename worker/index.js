@@ -9,6 +9,7 @@ const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
+const CHAT_API_TIMEOUT_MS = 8000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
   "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
@@ -189,7 +190,7 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ prompt }),
-        signal: requestSignal,
+        signal: AbortSignal.any([requestSignal, AbortSignal.timeout(CHAT_API_TIMEOUT_MS)]),
       });
       if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
