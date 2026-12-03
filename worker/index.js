@@ -167,7 +167,11 @@ function isSameOrigin(request) {
 
 export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL) {
   if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
-  const apiUrl = CHAT_MODELS[model];
+  const preferredApi = CHAT_MODELS[model];
+  const apiUrls = [
+    preferredApi,
+    ...Object.values(CHAT_MODELS).filter((apiUrl) => apiUrl !== preferredApi),
+  ];
   const modelMessages = [
     { role: "system", content: SYSTEM_PROMPT },
     ...messages,
@@ -177,19 +181,36 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     return `${speaker}:\n${content}`;
   }).join("\n\n");
 
-  const response = await fetch(apiUrl, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt }),
-    signal: requestSignal,
-  });
-  if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
+  let lastError;
+  for (let index = 0; index < apiUrls.length; index += 1) {
+    const apiUrl = apiUrls[index];
+    try {
+      const response = await fetch(apiUrl, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ prompt }),
+        signal: requestSignal,
+      });
+      if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
-  const data = await response.json();
-  const answer = [data?.response, data?.reply, data?.content, data?.message]
-    .find((value) => typeof value === "string" && value.trim());
-  if (!answer) throw new Error("DoomGPT API returned no reply.");
-  return answer.trim();
+      const data = await response.json();
+      const answer = [data?.response, data?.reply, data?.content, data?.message]
+        .find((value) => typeof value === "string" && value.trim());
+      if (!answer) throw new Error("DoomGPT API returned no reply.");
+      return answer.trim();
+    } catch (error) {
+      if (requestSignal.aborted) throw error;
+      lastError = error;
+      if (index < apiUrls.length - 1) {
+        console.warn("DoomGPT API failed; trying the other configured API.", {
+          apiUrl,
+          error: error.message,
+        });
+      }
+    }
+  }
+
+  throw lastError || new Error("No configured DoomGPT API is available.");
 }
 
 async function handleApi(request, env, ctx) {

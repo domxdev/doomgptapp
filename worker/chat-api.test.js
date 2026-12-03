@@ -32,15 +32,39 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("does not try another API when the selected API fails", async () => {
+test("tries the other API when the selected API fails", async () => {
   let callCount = 0;
-  globalThis.fetch = async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
     callCount += 1;
+    requestedUrls.push(url);
+    return callCount === 1
+      ? new Response("Unavailable.", { status: 503 })
+      : Response.json({ response: "Recovered response." });
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+
+  assert.equal(answer, "Recovered response.");
+  assert.equal(callCount, 2);
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
+});
+
+test("fails after both configured APIs fail", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(url);
     return new Response("Unavailable.", { status: 503 });
   };
 
   await assert.rejects(callDoomGPT(messages, new AbortController().signal), /HTTP 503/);
-  assert.equal(callCount, 1);
+  assert.deepEqual(requestedUrls, [
+    "https://ai.doomgpt1.workers.dev",
+    "https://doomgpt-api.domx28718.workers.dev",
+  ]);
 });
 
 test("routes each chat model only to its assigned API", async () => {

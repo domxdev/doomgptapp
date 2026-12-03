@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Choose **DoomGPT 3.9** or **DoomGPT 5.0** from the selector in the chat header. DoomGPT 3.9 uses only `https://doomgpt-api.domx28718.workers.dev`, and DoomGPT 5.0 uses only `https://ai.doomgpt1.workers.dev`. The selected model is saved per conversation. If its assigned API is unavailable, the reply is marked failed; no alternate API or Cloudflare AI model is used. Each API receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
+Choose **DoomGPT 3.9** or **DoomGPT 5.0** from the selector in the chat header. DoomGPT 3.9 prefers `https://doomgpt-api.domx28718.workers.dev`, and DoomGPT 5.0 prefers `https://ai.doomgpt1.workers.dev`; the selected preference is saved per conversation. If the preferred API fails, the other configured API is tried automatically. No third-party API or Cloudflare AI binding is used by this app. Each API receives `{ "prompt": "..." }` and should return a reply in a `response`, `reply`, `content`, or `message` field.
 
 ## Android APK
 
