@@ -88,9 +88,22 @@ test("uses Cloudflare Workers AI when both APIs fail", async () => {
     "https://ai.doomgpt1.workers.dev",
     "https://doomgpt-api.domx28718.workers.dev",
   ]);
-  assert.equal(aiCall.model, "@cf/mistral/mistral-7b-instruct-v0.1");
+  assert.equal(aiCall.model, "@cf/ibm-granite/granite-4.0-h-micro");
   assert.deepEqual(aiCall.input.messages.map(({ role }) => role), ["system", "user"]);
   assert.equal(aiCall.input.max_tokens, 128);
+});
+
+test("reads OpenAI-compatible replies from Cloudflare Workers AI", async () => {
+  globalThis.fetch = async () => new Response("Unavailable.", { status: 503 });
+  const ai = {
+    async run() {
+      return { choices: [{ message: { content: "Granite fallback response." } }] };
+    },
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0", ai);
+
+  assert.equal(answer, "Granite fallback response.");
 });
 
 test("routes each chat model only to its assigned API", async () => {

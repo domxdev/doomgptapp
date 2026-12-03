@@ -15,7 +15,7 @@ const CHAT_MODELS = {
   "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
   "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
-const WORKERS_AI_MODEL = "@cf/mistral/mistral-7b-instruct-v0.1";
+const WORKERS_AI_MODEL = "@cf/ibm-granite/granite-4.0-h-micro";
 
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -234,7 +234,8 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
         max_tokens: 128,
       });
       if (requestSignal.aborted) throw new DOMException("Request aborted.", "AbortError");
-      const answer = typeof result?.response === "string" ? result.response.trim() : "";
+      const answer = [result?.response, result?.choices?.[0]?.message?.content]
+        .find((value) => typeof value === "string" && value.trim())?.trim();
       if (!answer) throw new Error("Cloudflare Workers AI returned no reply.");
       return answer;
     } catch (error) {
