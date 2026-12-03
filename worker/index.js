@@ -11,7 +11,7 @@ const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
-  "doomgpt-3.9": "https://doomgpt-api.domx28718.workers.dev",
+  "doomgpt-3.9": "doomapi.2gpt.workers.dev",
   "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
 function isChatModel(model) {
