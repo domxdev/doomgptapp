@@ -12,7 +12,7 @@ const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 8_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
 const CHAT_MODELS = {
-  "doomgpt-3.9": "doomapi.2gpt.workers.dev",
+  "doomgpt-3.9": "https://doomapi.2gpt.workers.dev",
   "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
 function isChatModel(model) {

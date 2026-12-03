@@ -49,7 +49,7 @@ test("tries the other API when the selected API fails", async () => {
   assert.equal(callCount, 2);
   assert.deepEqual(requestedUrls, [
     "https://ai.doomgpt1.workers.dev",
-    "https://doomgpt-api.domx28718.workers.dev",
+    "https://doomapi.2gpt.workers.dev",
   ]);
 });
 
@@ -63,7 +63,7 @@ test("fails after both configured APIs fail", async () => {
   await assert.rejects(callDoomGPT(messages, new AbortController().signal), /HTTP 503/);
   assert.deepEqual(requestedUrls, [
     "https://ai.doomgpt1.workers.dev",
-    "https://doomgpt-api.domx28718.workers.dev",
+    "https://doomapi.2gpt.workers.dev",
   ]);
 });
 
@@ -78,7 +78,7 @@ test("routes each chat model only to its assigned API", async () => {
   await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
 
   assert.deepEqual(requestedUrls, [
-    "https://doomgpt-api.domx28718.workers.dev",
+    "https://doomapi.2gpt.workers.dev",
     "https://ai.doomgpt1.workers.dev",
   ]);
 });
@@ -104,7 +104,7 @@ test("times out a stalled API and tries the other API", async () => {
 
   assert.deepEqual(requestedUrls, [
     "https://ai.doomgpt1.workers.dev",
-    "https://doomgpt-api.domx28718.workers.dev",
+    "https://doomapi.2gpt.workers.dev",
   ]);
 });
 
