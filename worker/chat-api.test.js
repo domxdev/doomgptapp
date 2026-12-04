@@ -32,66 +32,46 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("tries the other API when the selected API fails", async () => {
-  let callCount = 0;
+test("uses DoomGPT 3.9 as the only chat provider", async () => {
   const requestedUrls = [];
-  const requestedBodies = [];
   globalThis.fetch = async (url, options) => {
-    callCount += 1;
     requestedUrls.push(url);
-    requestedBodies.push(JSON.parse(options.body));
-    return callCount === 1
-      ? new Response("Unavailable.", { status: 503 })
-      : Response.json({ response: "Recovered response." });
+    assert.deepEqual(JSON.parse(options.body), { messages });
+    return Response.json({ response: "3.9 response." });
   };
 
-  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+  const answer = await callDoomGPT(messages, new AbortController().signal);
 
-  assert.equal(answer, "Recovered response.");
-  assert.equal(callCount, 2);
-  assert.deepEqual(requestedUrls, [
-    "https://ai.doomgpt1.workers.dev",
-    "https://doomapi.2gpt.workers.dev",
-  ]);
-  assert.equal(typeof requestedBodies[0].prompt, "string");
-  assert.deepEqual(requestedBodies[1], { messages });
+  assert.equal(answer, "3.9 response.");
+  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
-test("fails after both configured APIs fail", async () => {
+test("fails with the DoomGPT 3.9 provider error without trying another API", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);
-    return new Response("Unavailable.", { status: 503 });
+    return Response.json({ error: "5007: No such model configured." }, { status: 500 });
   };
 
-  await assert.rejects(callDoomGPT(messages, new AbortController().signal), /HTTP 503/);
-  assert.deepEqual(requestedUrls, [
-    "https://ai.doomgpt1.workers.dev",
-    "https://doomapi.2gpt.workers.dev",
-  ]);
+  await assert.rejects(callDoomGPT(messages, new AbortController().signal), /5007: No such model/);
+  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
-test("routes each chat model only to its assigned API", async () => {
+test("rejects DoomGPT 5.0 because only DoomGPT 3.9 is enabled", async () => {
   const requestedUrls = [];
-  const requestedBodies = [];
-  globalThis.fetch = async (url, options) => {
+  globalThis.fetch = async (url) => {
     requestedUrls.push(url);
-    requestedBodies.push(JSON.parse(options.body));
-    return Response.json({ response: "Fast response." });
+    return Response.json({ response: "Unexpected response." });
   };
 
-  await callDoomGPT(messages, new AbortController().signal, "doomgpt-3.9");
-  await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
-
-  assert.deepEqual(requestedUrls, [
-    "https://doomapi.2gpt.workers.dev",
-    "https://ai.doomgpt1.workers.dev",
-  ]);
-  assert.deepEqual(requestedBodies[0], { messages });
-  assert.equal(typeof requestedBodies[1].prompt, "string");
+  await assert.rejects(
+    callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0"),
+    /Unsupported DoomGPT model/,
+  );
+  assert.deepEqual(requestedUrls, []);
 });
 
-test("times out a stalled API and tries the other API", async () => {
+test("times out a stalled DoomGPT 3.9 request", async () => {
   const requestedUrls = [];
   const originalSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (callback, delay, ...args) => (
@@ -104,16 +84,15 @@ test("times out a stalled API and tries the other API", async () => {
   };
 
   try {
-    const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
-    assert.equal(answer, "Recovered response.");
+    await assert.rejects(
+      callDoomGPT(messages, new AbortController().signal),
+      /request timed out/,
+    );
   } finally {
     globalThis.setTimeout = originalSetTimeout;
   }
 
-  assert.deepEqual(requestedUrls, [
-    "https://ai.doomgpt1.workers.dev",
-    "https://doomapi.2gpt.workers.dev",
-  ]);
+  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
 test("does not fail over after the caller cancels", async () => {
@@ -189,12 +168,11 @@ test("explains provider quota errors in the failed reply", async () => {
   );
 });
 
-test("explains when the fallback provider is also misconfigured", async () => {
-  globalThis.fetch = async (url) => Response.json({
-    error: url === "https://ai.doomgpt1.workers.dev"
-      ? "4006: daily free allocation exhausted."
-      : "5007: No such model configured.",
-  }, { status: 500 });
+test("explains when the DoomGPT 3.9 provider model is misconfigured", async () => {
+  globalThis.fetch = async () => Response.json(
+    { error: "5007: No such model configured." },
+    { status: 500 },
+  );
   const DB = makeDatabaseMock();
 
   await generateChatReply({ DB }, {
@@ -207,7 +185,7 @@ test("explains when the fallback provider is also misconfigured", async () => {
 
   assert.equal(
     DB.statements[0].values[0],
-    "The AI providers are temporarily unavailable: one has reached its usage limit and another is misconfigured. Please try again later.",
+    "The AI service is temporarily misconfigured. Please try again later.",
   );
 });
 

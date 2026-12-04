@@ -11,11 +11,10 @@ const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 8_000;
-const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
+const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
 const DOOMAPI_URL = "https://doomapi.2gpt.workers.dev";
 const CHAT_MODELS = {
   "doomgpt-3.9": DOOMAPI_URL,
-  "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -108,9 +107,6 @@ async function releaseTrialReply(env, userId) {
 
 function replyFailureMessage(error) {
   const message = error instanceof Error ? error.message : "";
-  if (/allocation|quota/i.test(message) && /no such model|unknown model/i.test(message)) {
-    return "The AI providers are temporarily unavailable: one has reached its usage limit and another is misconfigured. Please try again later.";
-  }
   if (/allocation|quota/i.test(message)) {
     return "The AI service has reached its current usage limit. Please try again later.";
   }
