@@ -1,3 +1,4 @@
+
 import { MAX_CHAT_DOCUMENT_TEXT, normalizeChatDocuments } from "./documents.js";
 
 const COOKIE_NAME = "doomgpt_session";
@@ -172,14 +173,9 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     preferredApi,
     ...Object.values(CHAT_MODELS).filter((apiUrl) => apiUrl !== preferredApi),
   ];
-  const modelMessages = [
-    { role: "system", content: SYSTEM_PROMPT },
-    ...messages,
-  ];
-  const prompt = modelMessages.map(({ role, content }) => {
-    const speaker = role === "system" ? "Instructions" : role === "assistant" ? "DoomGPT" : "User";
-    return `${speaker}:\n${content}`;
-  }).join("\n\n");
+
+  // doomapi injects its own SYSTEM_PROMPT; strip any here to avoid doubling.
+  const payloadMessages = messages.filter((message) => message.role !== "system");
 
   let lastError;
   for (let index = 0; index < apiUrls.length; index += 1) {
@@ -190,24 +186,36 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     try {
       if (requestSignal.aborted) throw requestSignal.reason || new DOMException("Request aborted.", "AbortError");
       requestSignal.addEventListener("abort", abortFromCaller, { once: true });
+
       const request = fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt }),
+        // Send the structured messages array doomapi expects.
+        body: JSON.stringify({ messages: payloadMessages }),
         signal: apiController.signal,
       });
+
       const timeout = new Promise((_, reject) => {
         timeoutId = setTimeout(() => {
           apiController.abort();
           reject(new DOMException("DoomGPT API request timed out.", "TimeoutError"));
         }, CHAT_API_TIMEOUT_MS);
       });
+
       const response = await Promise.race([request, timeout]);
       if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
 
       const data = await response.json();
-      const answer = [data?.response, data?.reply, data?.content, data?.message]
-        .find((value) => typeof value === "string" && value.trim());
+      // doomapi's wrapper returns { response, model } for Qwen/classic models,
+      // but reasoning models return the OpenAI-style choices array.
+      const answer = [
+        data?.response,
+        data?.choices?.[0]?.message?.content,
+        data?.reply,
+        data?.content,
+        data?.message,
+      ].find((value) => typeof value === "string" && value.trim());
+
       if (!answer) throw new Error("DoomGPT API returned no reply.");
       return answer.trim();
     } catch (error) {
