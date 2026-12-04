@@ -12,9 +12,10 @@ const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 8_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-5.0";
+const DOOMAPI_URL = "https://doomapi.2gpt.workers.dev";
 const CHAT_MODELS = {
-  "doomgpt-3.9": "https://doomapi.2gpt.workers.dev",
-  "doomgpt-5.0": "https://doomapi.2gpt.workers.dev",
+  "doomgpt-3.9": DOOMAPI_URL,
+  "doomgpt-5.0": "https://ai.doomgpt1.workers.dev",
 };
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -105,6 +106,20 @@ async function releaseTrialReply(env, userId) {
   ).bind(userId).run();
 }
 
+function replyFailureMessage(error) {
+  const message = error instanceof Error ? error.message : "";
+  if (/allocation|quota/i.test(message) && /no such model|unknown model/i.test(message)) {
+    return "The AI providers are temporarily unavailable: one has reached its usage limit and another is misconfigured. Please try again later.";
+  }
+  if (/allocation|quota/i.test(message)) {
+    return "The AI service has reached its current usage limit. Please try again later.";
+  }
+  if (/no such model|unknown model/i.test(message)) {
+    return "The AI service is temporarily misconfigured. Please try again later.";
+  }
+  return "I couldn't complete this reply. Please send your message again.";
+}
+
 export async function generateChatReply(env, {
   chatId,
   userId,
@@ -125,7 +140,7 @@ export async function generateChatReply(env, {
     console.error("Background DoomGPT reply failed:", error);
     await env.DB.prepare(
       "UPDATE messages SET content = ?, status = 'failed' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'",
-    ).bind("I couldn't complete this reply. Please send your message again.", assistantMessageId, chatId).run();
+    ).bind(replyFailureMessage(error), assistantMessageId, chatId).run();
     if (usedTrialReply) await releaseTrialReply(env, userId);
   }
 }
@@ -174,10 +189,17 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     ...Object.values(CHAT_MODELS).filter((apiUrl) => apiUrl !== preferredApi),
   ];
 
-  // doomapi injects its own SYSTEM_PROMPT; strip any here to avoid doubling.
+  const modelMessages = [
+    { role: "system", content: SYSTEM_PROMPT },
+    ...messages,
+  ];
   const payloadMessages = messages.filter((message) => message.role !== "system");
+  const prompt = modelMessages.map(({ role, content }) => {
+    const speaker = role === "system" ? "Instructions" : role === "assistant" ? "DoomGPT" : "User";
+    return `${speaker}:\n${content}`;
+  }).join("\n\n");
 
-  let lastError;
+  const errors = [];
   for (let index = 0; index < apiUrls.length; index += 1) {
     const apiUrl = apiUrls[index];
     const apiController = new AbortController();
@@ -190,8 +212,7 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
       const request = fetch(apiUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // Send the structured messages array doomapi expects.
-        body: JSON.stringify({ messages: payloadMessages }),
+        body: JSON.stringify(apiUrl === DOOMAPI_URL ? { messages: payloadMessages } : { prompt }),
         signal: apiController.signal,
       });
 
@@ -203,11 +224,18 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
       });
 
       const response = await Promise.race([request, timeout]);
-      if (!response.ok) throw new Error(`DoomGPT API returned HTTP ${response.status}.`);
+      const responseBody = await response.text();
+      let data;
+      try {
+        data = JSON.parse(responseBody);
+      } catch {
+        throw new Error(`DoomGPT API returned invalid JSON (HTTP ${response.status}).`);
+      }
+      if (!response.ok) {
+        const detail = typeof data?.error === "string" ? `: ${data.error}` : "";
+        throw new Error(`DoomGPT API returned HTTP ${response.status}${detail}.`);
+      }
 
-      const data = await response.json();
-      // doomapi's wrapper returns { response, model } for Qwen/classic models,
-      // but reasoning models return the OpenAI-style choices array.
       const answer = [
         data?.response,
         data?.choices?.[0]?.message?.content,
@@ -220,7 +248,7 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
       return answer.trim();
     } catch (error) {
       if (requestSignal.aborted) throw error;
-      lastError = error;
+      errors.push(`${apiUrl}: ${error.message}`);
       if (index < apiUrls.length - 1) {
         console.warn("DoomGPT API failed; trying the other configured API.", {
           apiUrl,
@@ -233,7 +261,7 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     }
   }
 
-  throw lastError || new Error("No configured DoomGPT API is available.");
+  throw new Error(errors.join(" ") || "No configured DoomGPT API is available.");
 }
 
 async function handleApi(request, env, ctx) {

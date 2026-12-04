@@ -35,9 +35,11 @@ afterEach(() => {
 test("tries the other API when the selected API fails", async () => {
   let callCount = 0;
   const requestedUrls = [];
-  globalThis.fetch = async (url) => {
+  const requestedBodies = [];
+  globalThis.fetch = async (url, options) => {
     callCount += 1;
     requestedUrls.push(url);
+    requestedBodies.push(JSON.parse(options.body));
     return callCount === 1
       ? new Response("Unavailable.", { status: 503 })
       : Response.json({ response: "Recovered response." });
@@ -51,6 +53,8 @@ test("tries the other API when the selected API fails", async () => {
     "https://ai.doomgpt1.workers.dev",
     "https://doomapi.2gpt.workers.dev",
   ]);
+  assert.equal(typeof requestedBodies[0].prompt, "string");
+  assert.deepEqual(requestedBodies[1], { messages });
 });
 
 test("fails after both configured APIs fail", async () => {
@@ -69,8 +73,10 @@ test("fails after both configured APIs fail", async () => {
 
 test("routes each chat model only to its assigned API", async () => {
   const requestedUrls = [];
-  globalThis.fetch = async (url) => {
+  const requestedBodies = [];
+  globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
+    requestedBodies.push(JSON.parse(options.body));
     return Response.json({ response: "Fast response." });
   };
 
@@ -81,6 +87,8 @@ test("routes each chat model only to its assigned API", async () => {
     "https://doomapi.2gpt.workers.dev",
     "https://ai.doomgpt1.workers.dev",
   ]);
+  assert.deepEqual(requestedBodies[0], { messages });
+  assert.equal(typeof requestedBodies[1].prompt, "string");
 });
 
 test("times out a stalled API and tries the other API", async () => {
@@ -158,6 +166,49 @@ test("marks a failed background reply and refunds its trial reply", async () => 
     "chat-1",
   ]);
   assert.match(DB.statements[1].query, /trial_replies_used = MAX/);
+});
+
+test("explains provider quota errors in the failed reply", async () => {
+  globalThis.fetch = async () => Response.json(
+    { error: "4006: you have used up your daily free allocation." },
+    { status: 500 },
+  );
+  const DB = makeDatabaseMock();
+
+  await generateChatReply({ DB }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    modelMessages: messages,
+    usedTrialReply: false,
+  });
+
+  assert.equal(
+    DB.statements[0].values[0],
+    "The AI service has reached its current usage limit. Please try again later.",
+  );
+});
+
+test("explains when the fallback provider is also misconfigured", async () => {
+  globalThis.fetch = async (url) => Response.json({
+    error: url === "https://ai.doomgpt1.workers.dev"
+      ? "4006: daily free allocation exhausted."
+      : "5007: No such model configured.",
+  }, { status: 500 });
+  const DB = makeDatabaseMock();
+
+  await generateChatReply({ DB }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    modelMessages: messages,
+    usedTrialReply: false,
+  });
+
+  assert.equal(
+    DB.statements[0].values[0],
+    "The AI providers are temporarily unavailable: one has reached its usage limit and another is misconfigured. Please try again later.",
+  );
 });
 
 test("reports the 15-request limit and its rolling 24-hour renewal", async () => {
