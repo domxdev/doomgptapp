@@ -12,7 +12,7 @@ const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 33_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
-const DOOMAPI_URL = "https://doomgpt-api.domx28718.workers.dev";
+const DOOMAPI_URL = "https://doomapi.2gpt.workers.dev";
 const CHAT_MODELS = {
   "doomgpt-3.9": DOOMAPI_URL,
 };
