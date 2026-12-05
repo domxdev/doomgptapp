@@ -85,7 +85,7 @@ test("times out a stalled DoomGPT 3.9 request", async () => {
   const requestedUrls = [];
   const originalSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (callback, delay, ...args) => (
-    originalSetTimeout(callback, delay === 8000 ? 0 : delay, ...args)
+    originalSetTimeout(callback, delay === 33_000 ? 0 : delay, ...args)
   );
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);

@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Choose **DoomGPT 3.9** or **DoomGPT 5.0** from the model selector in the chat header. DoomGPT 3.9 uses `https://doomgpt-api.domx28718.workers.dev`; DoomGPT 5.0 uses `https://doomapi.2gpt.workers.dev`. Requests time out after 8 seconds; provider quota or configuration problems are shown in the chat so they can be resolved.
+Choose **DoomGPT 3.9** or **DoomGPT 5.0** from the model selector in the chat header. DoomGPT 3.9 uses `https://doomgpt-api.domx28718.workers.dev`; DoomGPT 5.0 uses `https://doomapi.2gpt.workers.dev`. Requests time out after 33 seconds; provider quota or configuration problems are shown in the chat so they can be resolved.
 
 ## Android APK
 
