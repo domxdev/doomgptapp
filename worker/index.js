@@ -12,13 +12,13 @@ const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 25_000;
-const DEFAULT_CHAT_AGENT = "coding";
+const DEFAULT_CHAT_AGENT = "code";
 const CHAT_AGENTS = {
-  coding: {
+  code: {
     apiUrl: "https://doomapi.2gpt.workers.dev",
     requestType: "messages",
   },
-  explaining: {
+  help: {
     apiUrl: "https://doomgpt-api.domx28718.workers.dev",
     requestType: "prompt",
   },

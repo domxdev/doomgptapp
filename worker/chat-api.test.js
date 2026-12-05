@@ -32,7 +32,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("routes Coding Agent requests to its API using messages", async () => {
+test("routes Code Agent requests to its API using messages", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
@@ -46,7 +46,7 @@ test("routes Coding Agent requests to its API using messages", async () => {
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
-test("routes Explaining Agent requests to its API using a prompt", async () => {
+test("routes Help Agent requests to its API using a prompt", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
@@ -56,7 +56,7 @@ test("routes Explaining Agent requests to its API using a prompt", async () => {
     return Response.json({ response: "Explanation." });
   };
 
-  const answer = await callDoomGPT(messages, new AbortController().signal, "explaining");
+  const answer = await callDoomGPT(messages, new AbortController().signal, "help");
 
   assert.equal(answer, "Explanation.");
   assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);

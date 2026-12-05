@@ -24,7 +24,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
-const DEFAULT_CHAT_AGENT = "coding";
+const DEFAULT_CHAT_AGENT = "code";
 
 function getSavedTheme() {
   try {
@@ -869,8 +869,8 @@ function App() {
                 value={chatAgent}
                 onChange={(event) => setChatAgent(event.target.value)}
               >
-                <option value="coding">Coding Agent</option>
-                <option value="explaining">Explaining Agent</option>
+                <option value="code">Code Agent</option>
+                <option value="help">Help Agent</option>
               </select>
             </div>
           </div>
