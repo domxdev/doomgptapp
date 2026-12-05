@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Choose **Code Agent** or **Help Agent** from the chat header. Code Agent uses `https://doomapi.2gpt.workers.dev`; Help Agent uses `https://doomgpt-api.domx28718.workers.dev`. Each API chooses its own model. Requests time out after 25 seconds so background replies can complete within Cloudflare Workers' 30-second `waitUntil()` limit; timeouts and provider quota or configuration problems are shown in the chat.
+Choose **Code Agent** or **Help Agent** from the chat header. Code Agent uses `https://doomapi.2gpt.workers.dev`; Help Agent uses `https://doomgpt-api.domx28718.workers.dev`. Each API chooses its own model. The chat waits for the selected API to reply; provider quota or configuration errors are shown in the chat.
 
 ## Android APK
 
@@ -33,7 +33,7 @@ Hold a text-only user message or select **Edit** to change it. Sending the edit 
 
 Choose **Light** or **Dark** in Settings to switch the workspace theme. The preference is saved on the current device.
 
-Replies are saved as soon as they are queued and finish in the background, so you can switch chats or reload and return to the conversation while a reply is in progress. The browser asks for notification permission when you send your first message. Allow it to get a browser notification showing a preview of the reply and the DoomGPT logo; you can also enable notifications in Settings. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
+Replies are saved before generation begins, and the chat request stays open until the selected API returns. You can switch chats while a reply is in progress, but reloading or closing the app may interrupt that request. The browser asks for notification permission when you send your first message. Allow it to get a browser notification showing a preview of the reply and the DoomGPT logo; you can also enable notifications in Settings. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
 
 PowerShell example:
 

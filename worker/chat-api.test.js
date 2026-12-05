@@ -80,54 +80,42 @@ test("surfaces API errors without trying another endpoint", async () => {
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
-test("times out a stalled API request", async () => {
+test("waits for the API response without an application timeout", async () => {
   const requestedUrls = [];
   const originalSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (callback, delay, ...args) => (
     originalSetTimeout(callback, delay === 25_000 ? 0 : delay, ...args)
   );
-  globalThis.fetch = async (url) => {
+  let resolveResponse;
+  globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
-    if (requestedUrls.length === 1) return new Promise(() => {});
-    return Response.json({ response: "Recovered response." });
+    assert.deepEqual(JSON.parse(options.body), { messages });
+    return new Promise((resolve) => {
+      resolveResponse = resolve;
+    });
   };
 
   try {
-    await assert.rejects(
-      callDoomGPT(messages, new AbortController().signal),
-      /request timed out/,
+    let settled = false;
+    const result = callDoomGPT(messages, new AbortController().signal).then(
+      (answer) => {
+        settled = true;
+        return answer;
+      },
+      (error) => {
+        settled = true;
+        return error;
+      },
     );
+    await new Promise((resolve) => originalSetTimeout(resolve, 10));
+    assert.equal(settled, false);
+
+    resolveResponse(Response.json({ response: "The API has replied." }));
+    assert.equal(await result, "The API has replied.");
+    assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
   } finally {
     globalThis.setTimeout = originalSetTimeout;
   }
-
-  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
-});
-
-test("explains when a provider reply times out", async () => {
-  const originalSetTimeout = globalThis.setTimeout;
-  globalThis.setTimeout = (callback, delay, ...args) => (
-    originalSetTimeout(callback, delay === 25_000 ? 0 : delay, ...args)
-  );
-  globalThis.fetch = async () => new Promise(() => {});
-  const DB = makeDatabaseMock();
-
-  try {
-    await generateChatReply({ DB }, {
-      chatId: "chat-1",
-      userId: "user-1",
-      assistantMessageId: "reply-1",
-      messages,
-      usedTrialReply: false,
-    });
-  } finally {
-    globalThis.setTimeout = originalSetTimeout;
-  }
-
-  assert.equal(
-    DB.statements[0].values[0],
-    "The AI service took too long to respond. Please retry.",
-  );
 });
 
 test("does not fail over after the caller cancels", async () => {
@@ -143,11 +131,11 @@ test("does not fail over after the caller cancels", async () => {
   assert.equal(callCount, 0);
 });
 
-test("persists a completed background reply", async () => {
+test("returns and persists a completed reply", async () => {
   globalThis.fetch = async () => Response.json({ response: "Saved reply." });
   const DB = makeDatabaseMock();
 
-  await generateChatReply({ DB }, {
+  const reply = await generateChatReply({ DB }, {
     chatId: "chat-1",
     userId: "user-1",
     assistantMessageId: "reply-1",
@@ -156,12 +144,13 @@ test("persists a completed background reply", async () => {
   });
 
   assert.equal(DB.statements.length, 2);
+  assert.deepEqual(reply, { content: "Saved reply.", status: "complete" });
   assert.match(DB.statements[0].query, /status = 'complete'/);
   assert.deepEqual(DB.statements[0].values, ["Saved reply.", "reply-1", "chat-1"]);
   assert.match(DB.statements[1].query, /UPDATE chats/);
 });
 
-test("marks a failed background reply and refunds its trial reply", async () => {
+test("marks a failed reply and refunds its trial reply", async () => {
   globalThis.fetch = async () => new Response("Unavailable.", { status: 503 });
   const DB = makeDatabaseMock();
 

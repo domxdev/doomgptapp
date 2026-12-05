@@ -924,7 +924,7 @@ function App() {
                       <div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div>
                       <div className="markdown-body">{message.status !== "pending" && <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>}</div>
                       {message.role === "assistant" && message.status === "pending" && (
-                        <div className="message-status" role="status"><span className="thinking-state"><span /><span /><span /></span>Working in the background...</div>
+                        <div className="message-status" role="status"><span className="thinking-state"><span /><span /><span /></span>Waiting for the API...</div>
                       )}
                       {message.role === "assistant" && message.status !== "pending" && message.status !== "failed" && (
                         <div className="message-actions">
@@ -1029,7 +1029,7 @@ function App() {
             </button>
           </div>
           <div className="settings-row">
-            <div><strong>Reply notifications</strong><small>{notificationPermission === "granted" ? "You will be notified when a reply finishes in the background." : notificationPermission === "denied" ? "Notifications are blocked in your browser settings." : notificationPermission === "unavailable" ? "Notifications are not available in this browser." : "Allow notifications to know when a background reply is ready."}</small></div>
+            <div><strong>Reply notifications</strong><small>{notificationPermission === "granted" ? "You will be notified when a reply finishes while you're away from its chat." : notificationPermission === "denied" ? "Notifications are blocked in your browser settings." : notificationPermission === "unavailable" ? "Notifications are not available in this browser." : "Allow notifications to know when a reply is ready while you're away from its chat."}</small></div>
             <button className="theme-toggle" type="button" onClick={enableNotifications} disabled={notificationPermission === "granted" || notificationPermission === "unavailable"}>
               <Bell size={14} />{notificationPermission === "granted" ? "Enabled" : notificationPermission === "denied" ? "Blocked" : "Enable"}
             </button>

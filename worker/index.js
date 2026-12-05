@@ -7,11 +7,9 @@ const PASSWORD_ITERATIONS = 100000;
 const MAX_MESSAGE_LENGTH = 8000;
 const FREE_TRIAL_REPLIES = 15;
 const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
-const STALE_PENDING_REPLY_SECONDS = 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
-const CHAT_API_TIMEOUT_MS = 25_000;
 const DEFAULT_CHAT_AGENT = "code";
 const CHAT_AGENTS = {
   code: {
@@ -110,17 +108,6 @@ async function releaseTrialReply(env, userId) {
   ).bind(userId).run();
 }
 
-async function failStalePendingReply(env, userId, chatId) {
-  await env.DB.prepare(
-    "UPDATE messages SET content = ?, status = 'failed' WHERE chat_id = ? AND role = 'assistant' AND status = 'pending' AND created_at <= datetime('now', ?) AND EXISTS (SELECT 1 FROM chats WHERE chats.id = messages.chat_id AND chats.user_id = ?)",
-  ).bind(
-    "The AI service took too long to respond. Please retry.",
-    chatId,
-    `-${STALE_PENDING_REPLY_SECONDS} seconds`,
-    userId,
-  ).run();
-}
-
 function replyFailureMessage(error) {
   const message = error instanceof Error ? error.message : "";
   if (/timed out|timeout/i.test(message)) {
@@ -151,12 +138,15 @@ export async function generateChatReply(env, {
       env.DB.prepare("UPDATE chats SET updated_at = datetime('now') WHERE id = ? AND user_id = ?")
         .bind(chatId, userId),
     ]);
+    return { content: answer, status: "complete" };
   } catch (error) {
-    console.error("Background DoomGPT reply failed:", error);
+    console.error("DoomGPT reply failed:", error);
+    const content = replyFailureMessage(error);
     await env.DB.prepare(
       "UPDATE messages SET content = ?, status = 'failed' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'",
-    ).bind(replyFailureMessage(error), assistantMessageId, chatId).run();
+    ).bind(content, assistantMessageId, chatId).run();
     if (usedTrialReply) await releaseTrialReply(env, userId);
+    return { content, status: "failed" };
   }
 }
 
@@ -206,27 +196,17 @@ export async function callDoomGPT(messages, requestSignal, agent = DEFAULT_CHAT_
   }).join("\n\n");
 
   const apiController = new AbortController();
-  let timeoutId;
   const abortFromCaller = () => apiController.abort(requestSignal.reason);
   try {
     if (requestSignal.aborted) throw requestSignal.reason || new DOMException("Request aborted.", "AbortError");
     requestSignal.addEventListener("abort", abortFromCaller, { once: true });
 
-    const request = fetch(apiUrl, {
+    const response = await fetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(requestType === "messages" ? { messages: payloadMessages } : { prompt }),
       signal: apiController.signal,
     });
-
-    const timeout = new Promise((_, reject) => {
-      timeoutId = setTimeout(() => {
-        apiController.abort();
-        reject(new DOMException("DoomGPT API request timed out.", "TimeoutError"));
-      }, CHAT_API_TIMEOUT_MS);
-    });
-
-    const response = await Promise.race([request, timeout]);
     const responseBody = await response.text();
     let data;
     try {
@@ -255,11 +235,10 @@ export async function callDoomGPT(messages, requestSignal, agent = DEFAULT_CHAT_
     throw new Error(`${apiUrl}: ${message}`, { cause: error });
   } finally {
     requestSignal.removeEventListener("abort", abortFromCaller);
-    clearTimeout(timeoutId);
   }
 }
 
-async function handleApi(request, env, ctx) {
+async function handleApi(request, env) {
   const { pathname } = new URL(request.url);
   const method = request.method;
 
@@ -416,8 +395,8 @@ async function handleApi(request, env, ctx) {
 
   if (pathname === "/api/chats" && method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT chats.id, chats.title, chats.created_at AS createdAt, chats.updated_at AS updatedAt, EXISTS (SELECT 1 FROM messages WHERE messages.chat_id = chats.id AND messages.role = 'assistant' AND messages.status = 'pending' AND messages.created_at > datetime('now', ?)) AS hasPendingReply FROM chats WHERE chats.user_id = ? ORDER BY chats.updated_at DESC LIMIT 100",
-    ).bind(`-${STALE_PENDING_REPLY_SECONDS} seconds`, user.id).all();
+      "SELECT chats.id, chats.title, chats.created_at AS createdAt, chats.updated_at AS updatedAt, EXISTS (SELECT 1 FROM messages WHERE messages.chat_id = chats.id AND messages.role = 'assistant' AND messages.status = 'pending') AS hasPendingReply FROM chats WHERE chats.user_id = ? ORDER BY chats.updated_at DESC LIMIT 100",
+    ).bind(user.id).all();
     return json({ chats: results });
   }
 
@@ -447,7 +426,6 @@ async function handleApi(request, env, ctx) {
       "SELECT id, title FROM chats WHERE id = ? AND user_id = ?",
     ).bind(chatId, user.id).first();
     if (!chat) return json({ error: "Conversation not found." }, 404);
-    await failStalePendingReply(env, user.id, chatId);
     const { results } = await env.DB.prepare(
       "SELECT id, role, content, status, created_at AS createdAt FROM messages WHERE chat_id = ? ORDER BY rowid ASC",
     ).bind(chatId).all();
@@ -505,7 +483,6 @@ async function handleApi(request, env, ctx) {
       }
     }
 
-    if (chatId) await failStalePendingReply(env, user.id, chatId);
     const pendingReply = chatId
       ? await env.DB.prepare(
         "SELECT 1 FROM messages WHERE chat_id = ? AND role = 'assistant' AND status = 'pending' LIMIT 1",
@@ -581,7 +558,7 @@ async function handleApi(request, env, ctx) {
       chat.title = title;
     }
 
-    const generation = generateChatReply(env, {
+    const reply = await generateChatReply(env, {
       chatId,
       userId: user.id,
       assistantMessageId,
@@ -589,19 +566,14 @@ async function handleApi(request, env, ctx) {
       agent,
       usedTrialReply,
     });
-    if (ctx?.waitUntil) {
-      ctx.waitUntil(generation);
-    } else {
-      await generation;
-    }
     return json({
       chat: { id: chatId, title: chat.title },
       userMessage: { id: userMessageId, role: "user", content: messageContent },
       assistantMessage: {
         id: assistantMessageId,
         role: "assistant",
-        content: "DoomGPT is working on your reply...",
-        status: "pending",
+        content: reply.content,
+        status: reply.status,
       },
       billing: await getBillingStatus(env, user.id),
     });
@@ -611,10 +583,10 @@ async function handleApi(request, env, ctx) {
 }
 
 export default {
-  async fetch(request, env, ctx) {
+  async fetch(request, env) {
     try {
       if (new URL(request.url).pathname.startsWith("/api/")) {
-        return await handleApi(request, env, ctx);
+        return await handleApi(request, env);
       }
       return env.ASSETS.fetch(request);
     } catch (error) {
