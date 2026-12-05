@@ -7,10 +7,11 @@ const PASSWORD_ITERATIONS = 100000;
 const MAX_MESSAGE_LENGTH = 8000;
 const FREE_TRIAL_REPLIES = 15;
 const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
+const STALE_PENDING_REPLY_SECONDS = 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
-const CHAT_API_TIMEOUT_MS = 33_000;
+const CHAT_API_TIMEOUT_MS = 25_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
 const DOOMGPT_39_API_URL = "https://doomgpt-api.domx28718.workers.dev";
 const DOOMGPT_50_API_URL = "https://doomapi.2gpt.workers.dev";
@@ -107,8 +108,22 @@ async function releaseTrialReply(env, userId) {
   ).bind(userId).run();
 }
 
+async function failStalePendingReply(env, userId, chatId) {
+  await env.DB.prepare(
+    "UPDATE messages SET content = ?, status = 'failed' WHERE chat_id = ? AND role = 'assistant' AND status = 'pending' AND created_at <= datetime('now', ?) AND EXISTS (SELECT 1 FROM chats WHERE chats.id = messages.chat_id AND chats.user_id = ?)",
+  ).bind(
+    "The AI service took too long to respond. Please retry or choose the other model.",
+    chatId,
+    `-${STALE_PENDING_REPLY_SECONDS} seconds`,
+    userId,
+  ).run();
+}
+
 function replyFailureMessage(error) {
   const message = error instanceof Error ? error.message : "";
+  if (/timed out|timeout/i.test(message)) {
+    return "The AI service took too long to respond. Please retry or choose the other model.";
+  }
   if (/allocation|quota/i.test(message)) {
     return "The AI service has reached its current usage limit. Please try again later.";
   }
@@ -404,8 +419,8 @@ async function handleApi(request, env, ctx) {
 
   if (pathname === "/api/chats" && method === "GET") {
     const { results } = await env.DB.prepare(
-      "SELECT chats.id, chats.title, chats.model, chats.created_at AS createdAt, chats.updated_at AS updatedAt, EXISTS (SELECT 1 FROM messages WHERE messages.chat_id = chats.id AND messages.role = 'assistant' AND messages.status = 'pending') AS hasPendingReply FROM chats WHERE chats.user_id = ? ORDER BY chats.updated_at DESC LIMIT 100",
-    ).bind(user.id).all();
+      "SELECT chats.id, chats.title, chats.model, chats.created_at AS createdAt, chats.updated_at AS updatedAt, EXISTS (SELECT 1 FROM messages WHERE messages.chat_id = chats.id AND messages.role = 'assistant' AND messages.status = 'pending' AND messages.created_at > datetime('now', ?)) AS hasPendingReply FROM chats WHERE chats.user_id = ? ORDER BY chats.updated_at DESC LIMIT 100",
+    ).bind(`-${STALE_PENDING_REPLY_SECONDS} seconds`, user.id).all();
     return json({ chats: results });
   }
 
@@ -441,6 +456,7 @@ async function handleApi(request, env, ctx) {
       "SELECT id, title, model FROM chats WHERE id = ? AND user_id = ?",
     ).bind(chatId, user.id).first();
     if (!chat) return json({ error: "Conversation not found." }, 404);
+    await failStalePendingReply(env, user.id, chatId);
     const { results } = await env.DB.prepare(
       "SELECT id, role, content, status, created_at AS createdAt FROM messages WHERE chat_id = ? ORDER BY rowid ASC",
     ).bind(chatId).all();
@@ -498,6 +514,7 @@ async function handleApi(request, env, ctx) {
       }
     }
 
+    if (chatId) await failStalePendingReply(env, user.id, chatId);
     const pendingReply = chatId
       ? await env.DB.prepare(
         "SELECT 1 FROM messages WHERE chat_id = ? AND role = 'assistant' AND status = 'pending' LIMIT 1",

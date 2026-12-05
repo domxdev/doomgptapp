@@ -85,7 +85,7 @@ test("times out a stalled DoomGPT 3.9 request", async () => {
   const requestedUrls = [];
   const originalSetTimeout = globalThis.setTimeout;
   globalThis.setTimeout = (callback, delay, ...args) => (
-    originalSetTimeout(callback, delay === 33_000 ? 0 : delay, ...args)
+    originalSetTimeout(callback, delay === 25_000 ? 0 : delay, ...args)
   );
   globalThis.fetch = async (url) => {
     requestedUrls.push(url);
@@ -103,6 +103,32 @@ test("times out a stalled DoomGPT 3.9 request", async () => {
   }
 
   assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+});
+
+test("explains when a provider reply times out", async () => {
+  const originalSetTimeout = globalThis.setTimeout;
+  globalThis.setTimeout = (callback, delay, ...args) => (
+    originalSetTimeout(callback, delay === 25_000 ? 0 : delay, ...args)
+  );
+  globalThis.fetch = async () => new Promise(() => {});
+  const DB = makeDatabaseMock();
+
+  try {
+    await generateChatReply({ DB }, {
+      chatId: "chat-1",
+      userId: "user-1",
+      assistantMessageId: "reply-1",
+      modelMessages: messages,
+      usedTrialReply: false,
+    });
+  } finally {
+    globalThis.setTimeout = originalSetTimeout;
+  }
+
+  assert.equal(
+    DB.statements[0].values[0],
+    "The AI service took too long to respond. Please retry or choose the other model.",
+  );
 });
 
 test("does not fail over after the caller cancels", async () => {
