@@ -24,8 +24,6 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
-const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
-const CHAT_MODELS = ["doomgpt-3.9", "doomgpt-5.0"];
 
 function getSavedTheme() {
   try {
@@ -64,7 +62,6 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [chats, setChats] = useState([]);
-  const [chatModel, setChatModel] = useState(DEFAULT_CHAT_MODEL);
   const [activeChatId, setActiveChatId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -409,7 +406,6 @@ function App() {
     try {
       const data = await api(`/chats/${chatId}`);
       if (activeChatIdRef.current === chatId) {
-        setChatModel(CHAT_MODELS.includes(data.chat.model) ? data.chat.model : DEFAULT_CHAT_MODEL);
         setMessages(data.messages);
       }
     } catch (error) {
@@ -462,7 +458,6 @@ function App() {
         body: JSON.stringify({
           chatId: activeChatId,
           message: prompt,
-          model: chatModel,
           documents: attachedDocuments,
           editMessageId: editMessageId || undefined,
         }),
@@ -621,7 +616,7 @@ function App() {
         body: JSON.stringify({ title }),
       });
       setChats((current) => current.map((item) => (item.id === chat.id
-        ? { ...item, title: chat.title, model: chat.model }
+        ? { ...item, title: chat.title }
         : item)));
       cancelRenamingChat();
     } catch (error) {
@@ -866,14 +861,7 @@ function App() {
             <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
             <div className="api-provider">
               <span className="model-spark"><Sparkles size={14} /></span>
-              <select
-                aria-label="Chat model"
-                value={chatModel}
-                onChange={(event) => setChatModel(event.target.value)}
-              >
-                <option value="doomgpt-3.9">DoomGPT 3.9</option>
-                <option value="doomgpt-5.0">DoomGPT 5.0</option>
-              </select>
+              <span>DoomGPT API</span>
             </div>
           </div>
           <div className="topbar-right">
