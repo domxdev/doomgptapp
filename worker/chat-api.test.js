@@ -32,17 +32,34 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("uses DoomGPT 3.9 as the only chat provider", async () => {
+test("routes DoomGPT 3.9 to its API using a prompt", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
-    assert.deepEqual(JSON.parse(options.body), { messages });
+    const body = JSON.parse(options.body);
+    assert.equal(typeof body.prompt, "string");
+    assert.deepEqual(Object.keys(body), ["prompt"]);
+    assert.match(body.prompt, /User:\nHello$/);
     return Response.json({ response: "3.9 response." });
   };
 
   const answer = await callDoomGPT(messages, new AbortController().signal);
 
   assert.equal(answer, "3.9 response.");
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+});
+
+test("routes DoomGPT 5.0 to the old API using messages", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url, options) => {
+    requestedUrls.push(url);
+    assert.deepEqual(JSON.parse(options.body), { messages });
+    return Response.json({ response: "5.0 response." });
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0");
+
+  assert.equal(answer, "5.0 response.");
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
@@ -54,21 +71,14 @@ test("fails with the DoomGPT 3.9 provider error without trying another API", asy
   };
 
   await assert.rejects(callDoomGPT(messages, new AbortController().signal), /5007: No such model/);
-  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
 });
 
-test("rejects DoomGPT 5.0 because only DoomGPT 3.9 is enabled", async () => {
-  const requestedUrls = [];
-  globalThis.fetch = async (url) => {
-    requestedUrls.push(url);
-    return Response.json({ response: "Unexpected response." });
-  };
-
+test("rejects unconfigured DoomGPT models", async () => {
   await assert.rejects(
-    callDoomGPT(messages, new AbortController().signal, "doomgpt-5.0"),
+    callDoomGPT(messages, new AbortController().signal, "doomgpt-4.0"),
     /Unsupported DoomGPT model/,
   );
-  assert.deepEqual(requestedUrls, []);
 });
 
 test("times out a stalled DoomGPT 3.9 request", async () => {
@@ -92,7 +102,7 @@ test("times out a stalled DoomGPT 3.9 request", async () => {
     globalThis.setTimeout = originalSetTimeout;
   }
 
-  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
 });
 
 test("does not fail over after the caller cancels", async () => {

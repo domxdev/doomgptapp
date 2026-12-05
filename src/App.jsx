@@ -25,6 +25,7 @@ const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
 const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
+const CHAT_MODELS = ["doomgpt-3.9", "doomgpt-5.0"];
 
 function getSavedTheme() {
   try {
@@ -63,6 +64,7 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [chats, setChats] = useState([]);
+  const [chatModel, setChatModel] = useState(DEFAULT_CHAT_MODEL);
   const [activeChatId, setActiveChatId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -407,6 +409,7 @@ function App() {
     try {
       const data = await api(`/chats/${chatId}`);
       if (activeChatIdRef.current === chatId) {
+        setChatModel(CHAT_MODELS.includes(data.chat.model) ? data.chat.model : DEFAULT_CHAT_MODEL);
         setMessages(data.messages);
       }
     } catch (error) {
@@ -459,7 +462,7 @@ function App() {
         body: JSON.stringify({
           chatId: activeChatId,
           message: prompt,
-          model: DEFAULT_CHAT_MODEL,
+          model: chatModel,
           documents: attachedDocuments,
           editMessageId: editMessageId || undefined,
         }),
@@ -863,7 +866,14 @@ function App() {
             <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
             <div className="api-provider">
               <span className="model-spark"><Sparkles size={14} /></span>
-              <span>DoomGPT 3.9</span>
+              <select
+                aria-label="Chat model"
+                value={chatModel}
+                onChange={(event) => setChatModel(event.target.value)}
+              >
+                <option value="doomgpt-3.9">DoomGPT 3.9</option>
+                <option value="doomgpt-5.0">DoomGPT 5.0</option>
+              </select>
             </div>
           </div>
           <div className="topbar-right">

@@ -12,9 +12,11 @@ const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 33_000;
 const DEFAULT_CHAT_MODEL = "doomgpt-3.9";
-const DOOMAPI_URL = "https://doomapi.2gpt.workers.dev";
+const DOOMGPT_39_API_URL = "https://doomgpt-api.domx28718.workers.dev";
+const DOOMGPT_50_API_URL = "https://doomapi.2gpt.workers.dev";
 const CHAT_MODELS = {
-  "doomgpt-3.9": DOOMAPI_URL,
+  "doomgpt-3.9": DOOMGPT_39_API_URL,
+  "doomgpt-5.0": DOOMGPT_50_API_URL,
 };
 function isChatModel(model) {
   return typeof model === "string" && Object.prototype.hasOwnProperty.call(CHAT_MODELS, model);
@@ -179,11 +181,7 @@ function isSameOrigin(request) {
 
 export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_MODEL) {
   if (!isChatModel(model)) throw new Error("Unsupported DoomGPT model.");
-  const preferredApi = CHAT_MODELS[model];
-  const apiUrls = [
-    preferredApi,
-    ...Object.values(CHAT_MODELS).filter((apiUrl) => apiUrl !== preferredApi),
-  ];
+  const apiUrl = CHAT_MODELS[model];
 
   const modelMessages = [
     { role: "system", content: SYSTEM_PROMPT },
@@ -195,69 +193,58 @@ export async function callDoomGPT(messages, requestSignal, model = DEFAULT_CHAT_
     return `${speaker}:\n${content}`;
   }).join("\n\n");
 
-  const errors = [];
-  for (let index = 0; index < apiUrls.length; index += 1) {
-    const apiUrl = apiUrls[index];
-    const apiController = new AbortController();
-    let timeoutId;
-    const abortFromCaller = () => apiController.abort(requestSignal.reason);
+  const apiController = new AbortController();
+  let timeoutId;
+  const abortFromCaller = () => apiController.abort(requestSignal.reason);
+  try {
+    if (requestSignal.aborted) throw requestSignal.reason || new DOMException("Request aborted.", "AbortError");
+    requestSignal.addEventListener("abort", abortFromCaller, { once: true });
+
+    const request = fetch(apiUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(model === "doomgpt-3.9" ? { prompt } : { messages: payloadMessages }),
+      signal: apiController.signal,
+    });
+
+    const timeout = new Promise((_, reject) => {
+      timeoutId = setTimeout(() => {
+        apiController.abort();
+        reject(new DOMException("DoomGPT API request timed out.", "TimeoutError"));
+      }, CHAT_API_TIMEOUT_MS);
+    });
+
+    const response = await Promise.race([request, timeout]);
+    const responseBody = await response.text();
+    let data;
     try {
-      if (requestSignal.aborted) throw requestSignal.reason || new DOMException("Request aborted.", "AbortError");
-      requestSignal.addEventListener("abort", abortFromCaller, { once: true });
-
-      const request = fetch(apiUrl, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(apiUrl === DOOMAPI_URL ? { messages: payloadMessages } : { prompt }),
-        signal: apiController.signal,
-      });
-
-      const timeout = new Promise((_, reject) => {
-        timeoutId = setTimeout(() => {
-          apiController.abort();
-          reject(new DOMException("DoomGPT API request timed out.", "TimeoutError"));
-        }, CHAT_API_TIMEOUT_MS);
-      });
-
-      const response = await Promise.race([request, timeout]);
-      const responseBody = await response.text();
-      let data;
-      try {
-        data = JSON.parse(responseBody);
-      } catch {
-        throw new Error(`DoomGPT API returned invalid JSON (HTTP ${response.status}).`);
-      }
-      if (!response.ok) {
-        const detail = typeof data?.error === "string" ? `: ${data.error}` : "";
-        throw new Error(`DoomGPT API returned HTTP ${response.status}${detail}.`);
-      }
-
-      const answer = [
-        data?.response,
-        data?.choices?.[0]?.message?.content,
-        data?.reply,
-        data?.content,
-        data?.message,
-      ].find((value) => typeof value === "string" && value.trim());
-
-      if (!answer) throw new Error("DoomGPT API returned no reply.");
-      return answer.trim();
-    } catch (error) {
-      if (requestSignal.aborted) throw error;
-      errors.push(`${apiUrl}: ${error.message}`);
-      if (index < apiUrls.length - 1) {
-        console.warn("DoomGPT API failed; trying the other configured API.", {
-          apiUrl,
-          error: error.message,
-        });
-      }
-    } finally {
-      requestSignal.removeEventListener("abort", abortFromCaller);
-      clearTimeout(timeoutId);
+      data = JSON.parse(responseBody);
+    } catch {
+      throw new Error(`DoomGPT API returned invalid JSON (HTTP ${response.status}).`);
     }
-  }
+    if (!response.ok) {
+      const detail = typeof data?.error === "string" ? `: ${data.error}` : "";
+      throw new Error(`DoomGPT API returned HTTP ${response.status}${detail}.`);
+    }
 
-  throw new Error(errors.join(" ") || "No configured DoomGPT API is available.");
+    const answer = [
+      data?.response,
+      data?.choices?.[0]?.message?.content,
+      data?.reply,
+      data?.content,
+      data?.message,
+    ].find((value) => typeof value === "string" && value.trim());
+
+    if (!answer) throw new Error("DoomGPT API returned no reply.");
+    return answer.trim();
+  } catch (error) {
+    if (requestSignal.aborted) throw error;
+    const message = error instanceof Error ? error.message : String(error);
+    throw new Error(`${apiUrl}: ${message}`, { cause: error });
+  } finally {
+    requestSignal.removeEventListener("abort", abortFromCaller);
+    clearTimeout(timeoutId);
+  }
 }
 
 async function handleApi(request, env, ctx) {
