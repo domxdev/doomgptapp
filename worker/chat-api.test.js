@@ -32,7 +32,7 @@ afterEach(() => {
   globalThis.fetch = originalFetch;
 });
 
-test("sends chat messages to the API without selecting a model", async () => {
+test("routes Coding Agent requests to its API using messages", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
@@ -44,6 +44,29 @@ test("sends chat messages to the API without selecting a model", async () => {
 
   assert.equal(answer, "API-selected response.");
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+});
+
+test("routes Explaining Agent requests to its API using a prompt", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url, options) => {
+    requestedUrls.push(url);
+    const body = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(body), ["prompt"]);
+    assert.match(body.prompt, /User:\nHello$/);
+    return Response.json({ response: "Explanation." });
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal, "explaining");
+
+  assert.equal(answer, "Explanation.");
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+});
+
+test("rejects unsupported chat agents", async () => {
+  await assert.rejects(
+    callDoomGPT(messages, new AbortController().signal, "unknown"),
+    /Unsupported chat agent/,
+  );
 });
 
 test("surfaces API errors without trying another endpoint", async () => {

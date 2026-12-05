@@ -12,7 +12,21 @@ const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
 const CHAT_API_TIMEOUT_MS = 25_000;
-const DOOMAPI_URL = "https://doomapi.2gpt.workers.dev";
+const DEFAULT_CHAT_AGENT = "coding";
+const CHAT_AGENTS = {
+  coding: {
+    apiUrl: "https://doomapi.2gpt.workers.dev",
+    requestType: "messages",
+  },
+  explaining: {
+    apiUrl: "https://doomgpt-api.domx28718.workers.dev",
+    requestType: "prompt",
+  },
+};
+
+function isChatAgent(agent) {
+  return typeof agent === "string" && Object.prototype.hasOwnProperty.call(CHAT_AGENTS, agent);
+}
 
 function json(data, status = 200, headers = {}) {
   return Response.json(data, { status, headers });
@@ -126,10 +140,11 @@ export async function generateChatReply(env, {
   userId,
   assistantMessageId,
   messages,
+  agent,
   usedTrialReply,
 }) {
   try {
-    const answer = await callDoomGPT(messages, new AbortController().signal);
+    const answer = await callDoomGPT(messages, new AbortController().signal, agent);
     await env.DB.batch([
       env.DB.prepare("UPDATE messages SET content = ?, status = 'complete' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'")
         .bind(answer, assistantMessageId, chatId),
@@ -181,9 +196,14 @@ function isSameOrigin(request) {
   }
 }
 
-export async function callDoomGPT(messages, requestSignal) {
-  const apiUrl = DOOMAPI_URL;
+export async function callDoomGPT(messages, requestSignal, agent = DEFAULT_CHAT_AGENT) {
+  if (!isChatAgent(agent)) throw new Error("Unsupported chat agent.");
+  const { apiUrl, requestType } = CHAT_AGENTS[agent];
   const payloadMessages = messages.filter((message) => message.role !== "system");
+  const prompt = payloadMessages.map(({ role, content }) => {
+    const speaker = role === "assistant" ? "DoomGPT" : "User";
+    return `${speaker}:\n${content}`;
+  }).join("\n\n");
 
   const apiController = new AbortController();
   let timeoutId;
@@ -195,7 +215,7 @@ export async function callDoomGPT(messages, requestSignal) {
     const request = fetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ messages: payloadMessages }),
+      body: JSON.stringify(requestType === "messages" ? { messages: payloadMessages } : { prompt }),
       signal: apiController.signal,
     });
 
@@ -446,6 +466,11 @@ async function handleApi(request, env, ctx) {
     const documents = normalizeChatDocuments(body?.documents);
     const hasEditMessageId = body?.editMessageId !== undefined;
     const editMessageId = typeof body?.editMessageId === "string" ? body.editMessageId.trim() : "";
+    const requestedAgent = body?.agent;
+    if (requestedAgent !== undefined && !isChatAgent(requestedAgent)) {
+      return json({ error: "Choose a valid chat agent." }, 400);
+    }
+    const agent = requestedAgent || DEFAULT_CHAT_AGENT;
     if (!prompt || prompt.length > MAX_MESSAGE_LENGTH) {
       return json({ error: "Your message must be between 1 and 8,000 characters." }, 400);
     }
@@ -561,6 +586,7 @@ async function handleApi(request, env, ctx) {
       userId: user.id,
       assistantMessageId,
       messages: requestMessages,
+      agent,
       usedTrialReply,
     });
     if (ctx?.waitUntil) {

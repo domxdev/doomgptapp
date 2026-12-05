@@ -132,6 +132,8 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .plan-badge:hover { border-color: #b94c43; color: #ffd1ce; }
 .plan-badge.paid { border-color: #527748; color: #c4dda9; background: #1c2619; }
 .api-provider { display: flex; align-items: center; gap: 8px; padding: 7px 8px; color: #e5e2e0; font: 500 12px var(--display); }
+.api-provider select { max-width: 140px; padding: 0 16px 0 0; border: 0; color: inherit; background: transparent; cursor: pointer; font: inherit; }
+.api-provider select option { color: #e5e2e0; background: #191817; }
 .model-spark { display: grid; place-items: center; color: var(--red); }
 .topbar-label { display: flex; gap: 8px; align-items: center; font: 9px var(--mono); color: #837d7b; }
 .topbar-label.offline { color: #c9a16c; }
@@ -385,6 +387,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .app-shell[data-theme="light"] .main-panel::before { opacity: .055; background-image: linear-gradient(rgba(40,34,30,.18) 1px, transparent 1px), linear-gradient(90deg, rgba(40,34,30,.18) 1px, transparent 1px); }
 .app-shell[data-theme="light"] .topbar { border-color: #e7e2df; }
 .app-shell[data-theme="light"] .api-provider { color: #38322f; }
+.app-shell[data-theme="light"] .api-provider select option { color: #38322f; background: #fff; }
 .app-shell[data-theme="light"] .plan-renewal { color: #77706c; }
 .app-shell[data-theme="light"] .topbar-label { color: #77706c; }
 .app-shell[data-theme="light"] .topbar-help { color: #77706c; }

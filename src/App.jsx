@@ -24,6 +24,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
+const DEFAULT_CHAT_AGENT = "coding";
 
 function getSavedTheme() {
   try {
@@ -62,6 +63,7 @@ function App() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [chats, setChats] = useState([]);
+  const [chatAgent, setChatAgent] = useState(DEFAULT_CHAT_AGENT);
   const [activeChatId, setActiveChatId] = useState(null);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState("");
@@ -458,6 +460,7 @@ function App() {
         body: JSON.stringify({
           chatId: activeChatId,
           message: prompt,
+          agent: chatAgent,
           documents: attachedDocuments,
           editMessageId: editMessageId || undefined,
         }),
@@ -861,7 +864,14 @@ function App() {
             <button className="icon-button mobile-menu" aria-label="Open navigation" onClick={() => setSidebarOpen(true)}><Menu size={19} /></button>
             <div className="api-provider">
               <span className="model-spark"><Sparkles size={14} /></span>
-              <span>DoomGPT API</span>
+              <select
+                aria-label="Chat agent"
+                value={chatAgent}
+                onChange={(event) => setChatAgent(event.target.value)}
+              >
+                <option value="coding">Coding Agent</option>
+                <option value="explaining">Explaining Agent</option>
+              </select>
             </div>
           </div>
           <div className="topbar-right">
