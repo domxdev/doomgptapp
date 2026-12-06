@@ -9,7 +9,7 @@ DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface i
 3. Apply the local D1 schema with `npx wrangler d1 migrations apply doomgpt --local`.
 4. Start the full app with `npm run cf:dev` and open the URL Vite prints.
 
-Choose **Code Agent** or **Help Agent** from the chat header. Code Agent uses `https://doomapi.2gpt.workers.dev`; Help Agent uses `https://doomgpt-api.domx28718.workers.dev`. Each API chooses its own model. The chat waits for the selected API to reply; provider quota or configuration errors are shown in the chat.
+Choose **Code Agent** or **Help Agent** from the chat header. Code Agent uses `https://doomapi.2gpt.workers.dev`; Help Agent uses `https://doomgpt-api.domx28718.workers.dev`. Each has a dedicated system prompt and its API chooses its own model. The chat waits for the selected API to reply; provider quota or configuration errors are shown in the chat.
 
 ## Android APK
 

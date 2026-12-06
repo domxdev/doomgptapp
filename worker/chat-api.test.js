@@ -36,7 +36,10 @@ test("routes Code Agent requests to its API using messages", async () => {
   const requestedUrls = [];
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
-    assert.deepEqual(JSON.parse(options.body), { messages });
+    const body = JSON.parse(options.body);
+    assert.equal(body.messages[0].role, "system");
+    assert.match(body.messages[0].content, /You are Code Agent/);
+    assert.deepEqual(body.messages.slice(1), messages);
     return Response.json({ response: "API-selected response." });
   };
 
@@ -52,6 +55,7 @@ test("routes Help Agent requests to its API using a prompt", async () => {
     requestedUrls.push(url);
     const body = JSON.parse(options.body);
     assert.deepEqual(Object.keys(body), ["prompt"]);
+    assert.match(body.prompt, /^Instructions:\nYou are Help Agent/);
     assert.match(body.prompt, /User:\nHello$/);
     return Response.json({ response: "Explanation." });
   };
@@ -89,7 +93,10 @@ test("waits for the API response without an application timeout", async () => {
   let resolveResponse;
   globalThis.fetch = async (url, options) => {
     requestedUrls.push(url);
-    assert.deepEqual(JSON.parse(options.body), { messages });
+    const body = JSON.parse(options.body);
+    assert.equal(body.messages[0].role, "system");
+    assert.match(body.messages[0].content, /You are Code Agent/);
+    assert.deepEqual(body.messages.slice(1), messages);
     return new Promise((resolve) => {
       resolveResponse = resolve;
     });
