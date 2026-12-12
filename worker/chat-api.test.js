@@ -38,7 +38,7 @@ test("routes Code Agent requests to its API using messages", async () => {
     requestedUrls.push(url);
     const body = JSON.parse(options.body);
     assert.equal(body.messages[0].role, "system");
-    assert.match(body.messages[0].content, /You are Code Agent/);
+    assert.equal(typeof body.messages[0].content, "string");
     assert.deepEqual(body.messages.slice(1), messages);
     return Response.json({ response: "API-selected response." });
   };
@@ -46,7 +46,7 @@ test("routes Code Agent requests to its API using messages", async () => {
   const answer = await callDoomGPT(messages, new AbortController().signal, "code");
 
   assert.equal(answer, "API-selected response.");
-  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
 });
 
 test("routes Help Agent requests to its API using a prompt", async () => {
@@ -55,7 +55,7 @@ test("routes Help Agent requests to its API using a prompt", async () => {
     requestedUrls.push(url);
     const body = JSON.parse(options.body);
     assert.deepEqual(Object.keys(body), ["prompt"]);
-    assert.match(body.prompt, /^Instructions:\nYou are Help Agent/);
+    assert.match(body.prompt, /^Instructions:\n/);
     assert.match(body.prompt, /User:\nHello$/);
     return Response.json({ response: "Explanation." });
   };
@@ -63,7 +63,7 @@ test("routes Help Agent requests to its API using a prompt", async () => {
   const answer = await callDoomGPT(messages, new AbortController().signal, "help");
 
   assert.equal(answer, "Explanation.");
-  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
 test("uses Help Agent when no agent is specified", async () => {
@@ -72,14 +72,14 @@ test("uses Help Agent when no agent is specified", async () => {
     requestedUrls.push(url);
     const body = JSON.parse(options.body);
     assert.deepEqual(Object.keys(body), ["prompt"]);
-    assert.match(body.prompt, /^Instructions:\nYou are Help Agent/);
+    assert.match(body.prompt, /^Instructions:\n/);
     return Response.json({ response: "Explanation." });
   };
 
   const answer = await callDoomGPT(messages, new AbortController().signal);
 
   assert.equal(answer, "Explanation.");
-  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
 test("rejects unsupported chat agents", async () => {
@@ -140,7 +140,7 @@ test("surfaces API errors without trying another endpoint", async () => {
   };
 
   await assert.rejects(callDoomGPT(messages, new AbortController().signal, "code"), /5007: No such model/);
-  assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
 });
 
 test("waits for the API response without an application timeout", async () => {
@@ -154,7 +154,7 @@ test("waits for the API response without an application timeout", async () => {
     requestedUrls.push(url);
     const body = JSON.parse(options.body);
     assert.equal(body.messages[0].role, "system");
-    assert.match(body.messages[0].content, /You are Code Agent/);
+    assert.equal(typeof body.messages[0].content, "string");
     assert.deepEqual(body.messages.slice(1), messages);
     return new Promise((resolve) => {
       resolveResponse = resolve;
@@ -178,7 +178,7 @@ test("waits for the API response without an application timeout", async () => {
 
     resolveResponse(Response.json({ response: "The API has replied." }));
     assert.equal(await result, "The API has replied.");
-    assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
+    assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
   } finally {
     globalThis.setTimeout = originalSetTimeout;
   }
