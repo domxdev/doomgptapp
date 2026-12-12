@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
-import { callDoomGPT, generateChatReply, getBillingStatus } from "./index.js";
+import worker, { callDoomGPT, generateChatReply, getBillingStatus } from "./index.js";
 
 const originalFetch = globalThis.fetch;
 const messages = [{ role: "user", content: "Hello" }];
@@ -43,7 +43,7 @@ test("routes Code Agent requests to its API using messages", async () => {
     return Response.json({ response: "API-selected response." });
   };
 
-  const answer = await callDoomGPT(messages, new AbortController().signal);
+  const answer = await callDoomGPT(messages, new AbortController().signal, "code");
 
   assert.equal(answer, "API-selected response.");
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
@@ -66,11 +66,70 @@ test("routes Help Agent requests to its API using a prompt", async () => {
   assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
 });
 
+test("uses Help Agent when no agent is specified", async () => {
+  const requestedUrls = [];
+  globalThis.fetch = async (url, options) => {
+    requestedUrls.push(url);
+    const body = JSON.parse(options.body);
+    assert.deepEqual(Object.keys(body), ["prompt"]);
+    assert.match(body.prompt, /^Instructions:\nYou are Help Agent/);
+    return Response.json({ response: "Explanation." });
+  };
+
+  const answer = await callDoomGPT(messages, new AbortController().signal);
+
+  assert.equal(answer, "Explanation.");
+  assert.deepEqual(requestedUrls, ["https://doomgpt-api.domx28718.workers.dev"]);
+});
+
 test("rejects unsupported chat agents", async () => {
   await assert.rejects(
     callDoomGPT(messages, new AbortController().signal, "unknown"),
     /Unsupported chat agent/,
   );
+});
+
+test("blocks Code Agent requests from free users", async () => {
+  const DB = {
+    prepare(query) {
+      return {
+        bind() {
+          return this;
+        },
+        async first() {
+          if (query.includes("SELECT users.id, users.email")) {
+            return { id: "user-1", email: "free@example.com" };
+          }
+          if (query.includes("plan_expires_at AS paidUntil")) {
+            return { paidUntil: null };
+          }
+          throw new Error(`Unexpected query: ${query}`);
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/chat", {
+    method: "POST",
+    headers: {
+      Cookie: "doomgpt_session=test-session",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ message: "Write code", agent: "code" }),
+  }), { DB });
+
+  assert.equal(response.status, 403);
+  assert.deepEqual(await response.json(), {
+    error: "Code Agent is available to Pro users only.",
+    billing: {
+      trialLimit: 15,
+      trialUsed: 0,
+      trialRemaining: 15,
+      trialResetsAt: null,
+      isPaid: false,
+      paidUntil: null,
+      priceNaira: 12000,
+    },
+  });
 });
 
 test("surfaces API errors without trying another endpoint", async () => {
@@ -80,7 +139,7 @@ test("surfaces API errors without trying another endpoint", async () => {
     return Response.json({ error: "5007: No such model configured." }, { status: 500 });
   };
 
-  await assert.rejects(callDoomGPT(messages, new AbortController().signal), /5007: No such model/);
+  await assert.rejects(callDoomGPT(messages, new AbortController().signal, "code"), /5007: No such model/);
   assert.deepEqual(requestedUrls, ["https://doomapi.2gpt.workers.dev"]);
 });
 
@@ -104,7 +163,7 @@ test("waits for the API response without an application timeout", async () => {
 
   try {
     let settled = false;
-    const result = callDoomGPT(messages, new AbortController().signal).then(
+    const result = callDoomGPT(messages, new AbortController().signal, "code").then(
       (answer) => {
         settled = true;
         return answer;
@@ -134,7 +193,7 @@ test("does not fail over after the caller cancels", async () => {
     throw new DOMException("Request aborted.", "AbortError");
   };
 
-  await assert.rejects(callDoomGPT(messages, controller.signal), { name: "AbortError" });
+  await assert.rejects(callDoomGPT(messages, controller.signal, "code"), { name: "AbortError" });
   assert.equal(callCount, 0);
 });
 

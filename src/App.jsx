@@ -24,7 +24,7 @@ const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/+$/, "
 const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
-const DEFAULT_CHAT_AGENT = "code";
+const DEFAULT_CHAT_AGENT = "help";
 
 function getSavedTheme() {
   try {
@@ -291,6 +291,10 @@ function App() {
   }, [user, billing?.isPaid, billing?.trialResetsAt]);
 
   useEffect(() => {
+    if (!billing?.isPaid && chatAgent === "code") setChatAgent("help");
+  }, [billing?.isPaid, chatAgent]);
+
+  useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth", block: "end" });
   }, [messages, sending]);
 
@@ -417,6 +421,11 @@ function App() {
 
   async function sendMessage(event, sendOptions = {}) {
     event?.preventDefault();
+    if (chatAgent === "code" && !billing?.isPaid) {
+      setBillingError("");
+      setUpgradeOpen(true);
+      return;
+    }
     const submittedFromChatId = activeChatId;
     const editMessageId = sendOptions.editMessageId || editingMessageId;
     const text = typeof sendOptions.text === "string" ? sendOptions.text.trim() : input.trim();
@@ -495,6 +504,10 @@ function App() {
         setChatError("Response generation stopped. You can try again.");
       } else if (error.status === 402) {
         setBilling(error.data?.billing || billing);
+        setBillingError("");
+        setUpgradeOpen(true);
+      } else if (error.status === 403 && error.data?.billing) {
+        setBilling(error.data.billing);
         setBillingError("");
         setUpgradeOpen(true);
       } else {
@@ -869,8 +882,8 @@ function App() {
                 value={chatAgent}
                 onChange={(event) => setChatAgent(event.target.value)}
               >
-                <option value="code">Code Agent</option>
                 <option value="help">Help Agent</option>
+                <option value="code" disabled={!billing?.isPaid}>Code Agent · Pro</option>
               </select>
             </div>
           </div>
@@ -1042,7 +1055,7 @@ function App() {
         </section>
       </div>}
 
-      {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Get full access to DoomGPT after your 15 free replies for the day."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
+      {upgradeOpen && <div className="modal-backdrop" onClick={() => setUpgradeOpen(false)}><section className="upgrade-modal" role="dialog" aria-modal="true" aria-labelledby="upgrade-title" onClick={(event) => event.stopPropagation()}><div className="upgrade-head"><div className="upgrade-logo"><BrandMark className="upgrade-brand-mark" /></div><button className="icon-button" aria-label="Close upgrade" onClick={() => setUpgradeOpen(false)}><X size={18} /></button></div><span className="auth-kicker">DOOMGPT PLUS</span><h2 id="upgrade-title">{billing?.isPaid ? "Your plan is active" : "Keep your momentum."}</h2><p className="upgrade-description">{billing?.isPaid ? `Your access is active until ${new Date(billing.paidUntil * 1000).toLocaleDateString()}. Add another 30 days whenever you need.` : "Unlock Code Agent and unlimited replies while your Pro plan is active."}</p><div className="upgrade-price"><strong>₦12,000</strong><span> / 30 days</span></div><div className="upgrade-includes"><span><Check size={15} /> Code Agent access</span><span><Check size={15} /> Unlimited replies while active</span><span><Check size={15} /> Saved conversations stay yours</span><span><Check size={15} /> Secure checkout with Paystack</span></div>{billingNotice && <p className="billing-notice">{billingNotice}</p>}{billingError && <p className="billing-error">{billingError}</p>}<button className="upgrade-submit" onClick={startCheckout} disabled={checkoutLoading || billingLoading}>{checkoutLoading ? "Opening secure checkout..." : billing?.isPaid ? "Add 30 days for ₦12,000" : "Upgrade for ₦12,000"}<ArrowUp size={16} /></button><p className="upgrade-footnote">One payment adds 30 days. Renew manually whenever you choose; no automatic charges.</p></section></div>}
     </div>
   );
 }

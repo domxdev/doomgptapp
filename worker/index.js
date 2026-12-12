@@ -10,7 +10,7 @@ const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
-const DEFAULT_CHAT_AGENT = "code";
+const DEFAULT_CHAT_AGENT = "help";
 const CHAT_AGENTS = {
   code: {
     apiUrl: "https://doomgpt-api.domx28718.workers.dev",
@@ -453,6 +453,15 @@ async function handleApi(request, env) {
       return json({ error: "Choose a valid chat agent." }, 400);
     }
     const agent = requestedAgent || DEFAULT_CHAT_AGENT;
+    if (agent === "code") {
+      const billing = await getBillingStatus(env, user.id);
+      if (!billing.isPaid) {
+        return json({
+          error: "Code Agent is available to Pro users only.",
+          billing,
+        }, 403);
+      }
+    }
     if (!prompt || prompt.length > MAX_MESSAGE_LENGTH) {
       return json({ error: "Your message must be between 1 and 8,000 characters." }, 400);
     }
