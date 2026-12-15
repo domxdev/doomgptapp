@@ -13,6 +13,7 @@ import {
   MAX_DOCUMENT_SIZE,
   MAX_DOCUMENT_TEXT_LENGTH,
 } from "./documents.js";
+import { getSpeechText } from "./speech-text.js";
 
 const SUGGESTIONS = [
   { title: "Start a learning path", detail: "Build an ethical hacking roadmap" },
@@ -766,6 +767,12 @@ function App() {
     }
 
     stopSpeech();
+    const speechText = getSpeechText(message.content);
+    if (!speechText) {
+      setSpeechError({ messageId: message.id, message: "There is no text to read outside code blocks." });
+      return;
+    }
+
     const requestId = speechRequestIdRef.current;
     const controller = new AbortController();
     speechAbortRef.current = controller;
@@ -775,7 +782,7 @@ function App() {
       const response = await fetch(ORION_TTS_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: message.content, voice: "orion" }),
+        body: JSON.stringify({ text: speechText, voice: "orion" }),
         signal: controller.signal,
       });
       if (!response.ok) {
