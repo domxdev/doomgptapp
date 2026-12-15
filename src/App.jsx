@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { Children, isValidElement, useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import hljs from "highlight.js/lib/common";
 import {
   ArrowUp, Bell, Check, CircleHelp, Copy, Download, Ellipsis, FileText, LoaderCircle, LogOut,
   Menu, MessageSquare, Moon, Paperclip, Pencil, RefreshCw, Search, Settings2,
@@ -25,6 +26,44 @@ const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
 const DEFAULT_CHAT_AGENT = "help";
+
+function MarkdownCodeBlock({ children }) {
+  const [copyStatus, setCopyStatus] = useState("");
+  const codeElement = Children.toArray(children).find(isValidElement);
+
+  if (!codeElement) return <pre>{children}</pre>;
+
+  const code = String(codeElement.props.children ?? "").replace(/\n$/, "");
+  const language = codeElement.props.className?.match(/language-([\w-]+)/)?.[1] || "";
+  const grammar = language && hljs.getLanguage(language);
+  const languageLabel = grammar?.name || (language ? language.replace(/[-_]/g, " ") : "Code");
+  const highlightedCode = grammar
+    ? hljs.highlight(code, { language, ignoreIllegals: true }).value
+    : hljs.highlightAuto(code).value;
+
+  async function copyCode() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopyStatus("Copied");
+    } catch (error) {
+      console.error("Could not copy code block.", error);
+      setCopyStatus("Copy failed");
+    }
+  }
+
+  return (
+    <div className="code-block">
+      <div className="code-block-header">
+        <span>{languageLabel}</span>
+        <button type="button" onClick={copyCode} aria-label="Copy code">
+          {copyStatus === "Copied" ? <Check size={13} /> : <Copy size={13} />}
+          {copyStatus || "Copy"}
+        </button>
+      </div>
+      <pre><code className="hljs" dangerouslySetInnerHTML={{ __html: highlightedCode }} /></pre>
+    </div>
+  );
+}
 
 function getSavedTheme() {
   try {
@@ -935,7 +974,7 @@ function App() {
                     <div className="message-avatar">{message.role === "assistant" ? <BrandMark className="mini-mark" /> : <span className="user-mark">{user.email.slice(0, 1).toUpperCase()}</span>}</div>
                     <div className="message-content">
                       <div className="message-label">{message.role === "assistant" ? "DOOMGPT" : "YOU"}</div>
-                      <div className="markdown-body">{message.status !== "pending" && <ReactMarkdown remarkPlugins={[remarkGfm]}>{message.content}</ReactMarkdown>}</div>
+                      <div className="markdown-body">{message.status !== "pending" && <ReactMarkdown remarkPlugins={[remarkGfm]} components={{ pre: MarkdownCodeBlock }}>{message.content}</ReactMarkdown>}</div>
                       {message.role === "assistant" && message.status === "pending" && (
                         <div className="message-status" role="status"><span className="thinking-state"><span /><span /><span /></span>Waiting for the API...</div>
                       )}

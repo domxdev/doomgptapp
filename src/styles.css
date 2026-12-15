@@ -181,8 +181,18 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .markdown-body li { padding: 2px 0; }
 .markdown-body blockquote { margin: 12px 0; padding: 2px 13px; border-left: 2px solid var(--red); color: #aaa3a0; }
 .markdown-body code { padding: 2px 5px; border-radius: 3px; background: #242221; color: #f2a29c; font: 11px var(--mono); }
-.markdown-body pre { padding: 14px; overflow-x: auto; border: 1px solid #302d2b; border-radius: 4px; background: #151414; }
-.markdown-body pre code { padding: 0; color: #ded8d5; background: none; }
+.code-block { margin: 12px 0; overflow: hidden; border: 1px solid #302d2b; border-radius: 5px; background: #151414; }
+.code-block-header { display: flex; align-items: center; justify-content: space-between; min-height: 34px; padding: 0 10px 0 13px; border-bottom: 1px solid #302d2b; color: #aaa3a0; font-size: 10px; text-transform: capitalize; }
+.code-block-header button { display: flex; align-items: center; gap: 5px; padding: 5px; border: 0; color: #aaa3a0; background: transparent; cursor: pointer; font-size: 10px; }
+.code-block-header button:hover { color: #f0eeec; }
+.markdown-body .code-block pre { margin: 0; padding: 14px; overflow-x: auto; background: transparent; }
+.markdown-body .code-block pre code { padding: 0; color: #ded8d5; background: none; font: 11px/1.7 var(--mono); white-space: pre; }
+.code-block .hljs-comment, .code-block .hljs-quote { color: #85807c; font-style: italic; }
+.code-block .hljs-keyword, .code-block .hljs-selector-tag, .code-block .hljs-literal { color: #f18b81; }
+.code-block .hljs-string, .code-block .hljs-regexp, .code-block .hljs-addition { color: #b7c98b; }
+.code-block .hljs-number, .code-block .hljs-symbol, .code-block .hljs-bullet { color: #d7a878; }
+.code-block .hljs-title, .code-block .hljs-section, .code-block .hljs-built_in { color: #85b9d1; }
+.code-block .hljs-attr, .code-block .hljs-attribute, .code-block .hljs-variable, .code-block .hljs-params { color: #d2b1d1; }
 .markdown-body table { width: 100%; border-collapse: collapse; }
 .markdown-body th, .markdown-body td { padding: 7px 9px; border: 1px solid #373331; text-align: left; }
 .message-actions { display: flex; gap: 8px; margin-top: 9px; }
@@ -410,8 +420,29 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .app-shell[data-theme="light"] .markdown-body a { color: #b4423a; }
 .app-shell[data-theme="light"] .markdown-body blockquote { color: #706965; }
 .app-shell[data-theme="light"] .markdown-body code { color: #a43e37; background: #eee9e6; }
-.app-shell[data-theme="light"] .markdown-body pre { border-color: #e2deda; background: #f0eeec; }
-.app-shell[data-theme="light"] .markdown-body pre code { color: #393431; }
+.app-shell[data-theme="light"] .code-block { border-color: #e2deda; background: #f0eeec; }
+.app-shell[data-theme="light"] .code-block-header { border-color: #e2deda; color: #706965; }
+.app-shell[data-theme="light"] .code-block-header button { color: #706965; }
+.app-shell[data-theme="light"] .code-block-header button:hover { color: #272320; }
+.app-shell[data-theme="light"] .markdown-body .code-block pre code { color: #393431; }
+.app-shell[data-theme="light"] .code-block .hljs-comment,
+.app-shell[data-theme="light"] .code-block .hljs-quote { color: #77716d; }
+.app-shell[data-theme="light"] .code-block .hljs-keyword,
+.app-shell[data-theme="light"] .code-block .hljs-selector-tag,
+.app-shell[data-theme="light"] .code-block .hljs-literal { color: #a43e37; }
+.app-shell[data-theme="light"] .code-block .hljs-string,
+.app-shell[data-theme="light"] .code-block .hljs-regexp,
+.app-shell[data-theme="light"] .code-block .hljs-addition { color: #58742c; }
+.app-shell[data-theme="light"] .code-block .hljs-number,
+.app-shell[data-theme="light"] .code-block .hljs-symbol,
+.app-shell[data-theme="light"] .code-block .hljs-bullet { color: #98612c; }
+.app-shell[data-theme="light"] .code-block .hljs-title,
+.app-shell[data-theme="light"] .code-block .hljs-section,
+.app-shell[data-theme="light"] .code-block .hljs-built_in { color: #286c8d; }
+.app-shell[data-theme="light"] .code-block .hljs-attr,
+.app-shell[data-theme="light"] .code-block .hljs-attribute,
+.app-shell[data-theme="light"] .code-block .hljs-variable,
+.app-shell[data-theme="light"] .code-block .hljs-params { color: #795878; }
 .app-shell[data-theme="light"] .markdown-body th,
 .app-shell[data-theme="light"] .markdown-body td { border-color: #ddd8d4; }
 .app-shell[data-theme="light"] .message-actions button { color: #77706c; }

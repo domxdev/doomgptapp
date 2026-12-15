@@ -22,6 +22,7 @@
     "@cloudflare/vite-plugin": "latest",
     "@file-viewer/doc": "^3.3.7",
     "@vitejs/plugin-react": "latest",
+    "highlight.js": "^11.13.0",
     "lucide-react": "latest",
     "officeparser": "8.4.1",
     "react": "latest",
