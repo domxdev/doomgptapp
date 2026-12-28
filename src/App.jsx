@@ -1058,7 +1058,6 @@ function App() {
               </div>
             </div>
           </form>
-          <div className="composer-footer"><span><kbd>Enter</kbd> to send <span className="footer-divider">·</span> <kbd>Shift + Enter</kbd> for a new line</span><span className="powered-label">DOOMGPT <span>×</span> CLOUDFLARE</span></div>
         </div>
         <div className="ambient-label">DOOM<span>/</span>GPT <span className="ambient-rule" /> THINK WITHOUT LIMITS</div>
       </main>

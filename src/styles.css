@@ -40,7 +40,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .auth-brand > span:last-child span, .brand-lockup > span:last-child span { color: var(--red); }
 .auth-layout { z-index: 1; flex: 1; width: min(1110px, 100%); margin: 0 auto; display: grid; grid-template-columns: 1.08fr .92fr; align-items: center; gap: clamp(70px, 12vw, 180px); padding: 50px 0 65px; }
 .auth-story { padding-bottom: 12px; animation: rise-in .7s both; }
-.eyebrow, .auth-kicker, .auth-status, .story-foot, .auth-footer, .form-error, .auth-form label, .service-note, .history-heading, .message-label, .composer-hint, .powered-label, .ambient-label, .auth-privacy, .settings-account > span { font: 500 10px var(--mono); letter-spacing: 0; }
+.eyebrow, .auth-kicker, .auth-status, .story-foot, .auth-footer, .form-error, .auth-form label, .service-note, .history-heading, .message-label, .composer-hint, .ambient-label, .auth-privacy, .settings-account > span { font: 500 10px var(--mono); letter-spacing: 0; }
 .eyebrow { color: #c9c4c2; display: flex; align-items: center; gap: 10px; }
 .eyebrow > span, .auth-status > span, .pulse-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--red); box-shadow: 0 0 12px rgba(240,75,66,.65); }
 .auth-story h1 { font: 600 clamp(52px, 6vw, 78px)/1.01 var(--display); letter-spacing: 0; margin: 28px 0 23px; color: #f0eeec; }
@@ -88,7 +88,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .sidebar-search:focus-within { border-color: #75433f; background: #19171b; }
 .sidebar-search input { min-width: 0; flex: 1; color: #ddd; background: transparent; outline: 0; border: 0; font-size: 11px; }
 .sidebar-search input::placeholder { color: #777270; }
-.sidebar-search kbd, .composer-footer kbd { color: #73706e; font: 9px var(--mono); white-space: nowrap; }
+.sidebar-search kbd { color: #73706e; font: 9px var(--mono); white-space: nowrap; }
 .history-heading { color: #777270; display: flex; align-items: center; justify-content: space-between; padding: 25px 6px 9px; font-size: 9px; }
 .history-count { color: #807a78; }
 .chat-history { overflow-y: auto; min-height: 0; }
@@ -246,10 +246,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .send-spinner { width: 13px; height: 13px; border: 2px solid #ffffff55; border-top-color: white; border-radius: 50%; animation: spin .7s linear infinite; }
 .stop-button { width: 29px; height: 29px; display: grid; place-items: center; border: 1px solid #70403b; border-radius: 4px; color: #f09289; background: #2a1b19; cursor: pointer; }
 .stop-button:hover { border-color: var(--red); color: #fff; background: #45211f; }
-.composer-footer { display: flex; justify-content: space-between; align-items: center; padding: 10px 3px 0; color: #77716e; font-size: 9px; }
-.footer-divider { padding: 0 4px; color: #514d4b; }
-.powered-label { color: #827b78; font-size: 8px; }
-.powered-label span { color: var(--red); padding: 0 3px; }
 .ambient-label { pointer-events: none; position: absolute; bottom: 94px; right: 26px; display: flex; align-items: center; gap: 7px; color: #514c4a; font-size: 8px; }
 .ambient-label > span:first-child { color: var(--red); }
 .ambient-rule { width: 23px; height: 1px; margin: 0 2px; background: #53423f; }
@@ -357,8 +353,6 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
   .composer { padding: 11px 10px 8px 12px; }
   .composer textarea { font-size: 12px; }
   .composer-hint { font-size: 7px; }
-  .composer-footer { font-size: 8px; }
-  .powered-label { display: none; }
   .ambient-label { display: none; }
 }
 
@@ -460,10 +454,7 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .app-shell[data-theme="light"] .composer:focus-within { border-color: #bd7770; }
 .app-shell[data-theme="light"] .composer textarea { color: #302b28; }
 .app-shell[data-theme="light"] .composer textarea::placeholder { color: #8b837f; }
-.app-shell[data-theme="light"] .composer-hint,
-.app-shell[data-theme="light"] .composer-footer,
-.app-shell[data-theme="light"] .powered-label { color: #807874; }
-.app-shell[data-theme="light"] .composer-footer kbd { color: #706966; }
+.app-shell[data-theme="light"] .composer-hint { color: #807874; }
 .app-shell[data-theme="light"] .document-button { border-color: #d9d3cf; color: #746d69; background: #f3f1ef; }
 .app-shell[data-theme="light"] .document-attachments { border-color: #e2deda; background: #f8f7f6; }
 .app-shell[data-theme="light"] .document-chip { border-color: #e2deda; color: #413b37; background: white; }
