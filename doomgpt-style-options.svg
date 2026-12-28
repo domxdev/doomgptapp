@@ -1,0 +1,206 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="1020" viewBox="0 0 1440 1020" role="img" aria-labelledby="title desc">
+  <title id="title">DoomGPT interface style options</title>
+  <desc id="desc">Four visual directions for the DoomGPT AI chat interface: premium dark, minimal, cyber neon, and light technical.</desc>
+  <defs>
+    <linearGradient id="page" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#111015"/>
+      <stop offset="1" stop-color="#211719"/>
+    </linearGradient>
+    <linearGradient id="red" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff796f"/>
+      <stop offset="1" stop-color="#e5473f"/>
+    </linearGradient>
+    <linearGradient id="neon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#b6ff5e"/>
+      <stop offset="1" stop-color="#39e5d1"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="12" stdDeviation="16" flood-color="#000" flood-opacity=".28"/>
+    </filter>
+    <style>
+      .sans{font-family:Inter,Arial,sans-serif}.mono{font-family:Consolas,monospace}
+      .title{font:700 34px Inter,Arial,sans-serif;fill:#f4f0ed}.sub{font:15px Inter,Arial,sans-serif;fill:#a69d99}
+      .tag{font:700 11px Consolas,monospace;letter-spacing:1.3px}.label{font:700 19px Inter,Arial,sans-serif}
+      .tiny{font:11px Inter,Arial,sans-serif}.body{font:12px Inter,Arial,sans-serif}
+    </style>
+  </defs>
+  <rect width="1440" height="1020" fill="url(#page)"/>
+  <circle cx="1300" cy="50" r="220" fill="#7d302b" opacity=".10"/>
+  <circle cx="110" cy="900" r="250" fill="#7d302b" opacity=".07"/>
+  <text x="76" y="82" class="title">DoomGPT · visual style directions</text>
+  <text x="78" y="112" class="sub">Four ways to shape the same AI chat experience</text>
+  <rect x="1195" y="63" width="166" height="32" rx="16" fill="#2a1b1b" stroke="#67403c"/>
+  <text x="1278" y="84" text-anchor="middle" class="tag" fill="#f1a098">STYLE PREVIEW</text>
+
+  <!-- Premium dark -->
+  <g transform="translate(76 158)" filter="url(#shadow)">
+    <rect width="624" height="370" rx="18" fill="#0d0c0f" stroke="#443237"/>
+    <rect width="145" height="370" rx="18" fill="#151418"/>
+    <path d="M145 0v370" stroke="#302a30"/>
+    <rect x="18" y="18" width="24" height="24" rx="7" fill="#3c201f"/>
+    <path d="M25 35l5-12 5 12-5-3z" fill="#f36a61"/>
+    <text x="50" y="35" class="sans" font-size="14" font-weight="700" fill="#f2eeeb">DoomGPT</text>
+    <rect x="17" y="61" width="111" height="31" rx="7" fill="#24191a" stroke="#51302d"/>
+    <text x="30" y="81" class="tiny" fill="#f1dedb">＋  New chat</text>
+    <text x="20" y="120" class="mono" font-size="9" fill="#817a78">RECENT</text>
+    <rect x="13" y="132" width="120" height="30" rx="6" fill="#292427"/>
+    <circle cx="26" cy="147" r="3" fill="#f0645b"/>
+    <text x="36" y="151" class="tiny" fill="#e1dcda">Security roadmap</text>
+    <text x="36" y="184" class="tiny" fill="#938c89">Linux lab notes</text>
+    <text x="36" y="213" class="tiny" fill="#938c89">Fix my script</text>
+    <circle cx="29" cy="329" r="12" fill="#3a2524"/>
+    <text x="29" y="333" text-anchor="middle" class="tiny" fill="#f49a91">D</text>
+    <text x="48" y="327" class="tiny" fill="#e7e1de">Your account</text>
+    <text x="48" y="341" class="tiny" fill="#817a78">Help Agent</text>
+    <text x="170" y="31" class="tiny" fill="#97908d">Help Agent</text>
+    <rect x="559" y="15" width="47" height="24" rx="6" fill="#251819" stroke="#613632"/>
+    <text x="582" y="31" text-anchor="middle" class="mono" font-size="9" fill="#f18c83">PRO</text>
+    <circle cx="386" cy="110" r="27" fill="#281819" stroke="#613632"/>
+    <path d="M378 121l8-21 8 21-8-5z" fill="#ef6259"/>
+    <text x="386" y="162" text-anchor="middle" class="sans" font-size="20" font-weight="700" fill="#f2eeeb">Learn security, clearly.</text>
+    <text x="386" y="184" text-anchor="middle" class="tiny" fill="#9d9592">Ask a question or choose where to begin</text>
+    <rect x="176" y="211" width="189" height="48" rx="9" fill="#1b191d" stroke="#393239"/>
+    <text x="190" y="230" class="tiny" fill="#cf6d65">01  LEARN</text>
+    <text x="190" y="247" class="tiny" fill="#d9d3d0">Build a learning path</text>
+    <rect x="375" y="211" width="211" height="48" rx="9" fill="#1b191d" stroke="#393239"/>
+    <text x="389" y="230" class="tiny" fill="#cf6d65">02  PRACTICE</text>
+    <text x="389" y="247" class="tiny" fill="#d9d3d0">Explore a safe lab</text>
+    <rect x="176" y="276" width="410" height="50" rx="12" fill="#171519" stroke="#514044"/>
+    <text x="193" y="306" class="tiny" fill="#8d8582">Message DoomGPT...</text>
+    <circle cx="559" cy="301" r="15" fill="url(#red)"/>
+    <path d="M559 307v-12m-5 5 5-5 5 5" fill="none" stroke="#fff" stroke-width="1.7"/>
+    <rect x="76" y="390" width="118" height="28" rx="14" fill="#38201f"/>
+    <text x="135" y="408" text-anchor="middle" class="tag" fill="#f18d84">01 · RECOMMENDED</text>
+    <text x="76" y="448" class="label" fill="#f4efec">Premium dark workspace</text>
+    <text x="76" y="472" class="body" fill="#a69d99">Charcoal · warm white · restrained red</text>
+  </g>
+
+  <!-- Minimal -->
+  <g transform="translate(740 158)" filter="url(#shadow)">
+    <rect width="624" height="370" rx="18" fill="#fbfaf9" stroke="#e4dfdc"/>
+    <rect width="145" height="370" rx="18" fill="#f4f2f0"/>
+    <path d="M145 0v370" stroke="#e7e2df"/>
+    <rect x="18" y="18" width="24" height="24" rx="7" fill="#f9e8e5"/>
+    <path d="M25 35l5-12 5 12-5-3z" fill="#e85a50"/>
+    <text x="50" y="35" class="sans" font-size="14" font-weight="700" fill="#232121">DoomGPT</text>
+    <rect x="17" y="61" width="111" height="31" rx="7" fill="#fff" stroke="#e7e2df"/>
+    <text x="30" y="81" class="tiny" fill="#373331">＋  New chat</text>
+    <text x="20" y="120" class="mono" font-size="9" fill="#938d89">RECENT</text>
+    <rect x="13" y="132" width="120" height="30" rx="6" fill="#e9e5e2"/>
+    <circle cx="26" cy="147" r="3" fill="#e85a50"/>
+    <text x="36" y="151" class="tiny" fill="#393533">Security roadmap</text>
+    <text x="36" y="184" class="tiny" fill="#77716e">Linux lab notes</text>
+    <text x="36" y="213" class="tiny" fill="#77716e">Fix my script</text>
+    <circle cx="29" cy="329" r="12" fill="#e6d9d5"/>
+    <text x="29" y="333" text-anchor="middle" class="tiny" fill="#a84a43">D</text>
+    <text x="48" y="327" class="tiny" fill="#373331">Your account</text>
+    <text x="48" y="341" class="tiny" fill="#8c8581">Help Agent</text>
+    <text x="170" y="31" class="tiny" fill="#77716e">Help Agent</text>
+    <rect x="559" y="15" width="47" height="24" rx="12" fill="#f6e8e5"/>
+    <text x="582" y="31" text-anchor="middle" class="mono" font-size="9" fill="#a94b44">PRO</text>
+    <text x="386" y="116" text-anchor="middle" class="sans" font-size="22" font-weight="700" fill="#262321">What can I help with?</text>
+    <text x="386" y="141" text-anchor="middle" class="tiny" fill="#77716e">Ask about security, code, or learning</text>
+    <rect x="183" y="180" width="397" height="42" rx="8" fill="#fff" stroke="#e5dfdc"/>
+    <text x="200" y="206" class="tiny" fill="#393533">Start an ethical security learning path</text>
+    <path d="M555 196l6 5-6 5" fill="none" stroke="#a49b97" stroke-width="1.5"/>
+    <rect x="183" y="232" width="397" height="42" rx="8" fill="#fff" stroke="#e5dfdc"/>
+    <text x="200" y="258" class="tiny" fill="#393533">Understand a vulnerability and its fix</text>
+    <path d="M555 248l6 5-6 5" fill="none" stroke="#a49b97" stroke-width="1.5"/>
+    <rect x="176" y="290" width="410" height="45" rx="12" fill="#fff" stroke="#ded8d5"/>
+    <text x="193" y="317" class="tiny" fill="#9b9490">Message DoomGPT...</text>
+    <circle cx="559" cy="312" r="14" fill="#e85a50"/>
+    <path d="M559 318v-12m-5 5 5-5 5 5" fill="none" stroke="#fff" stroke-width="1.7"/>
+    <rect x="76" y="390" width="93" height="28" rx="14" fill="#eeebe8"/>
+    <text x="122" y="408" text-anchor="middle" class="tag" fill="#746d69">02 · MINIMAL</text>
+    <text x="76" y="448" class="label" fill="#292624">Minimal AI SaaS</text>
+    <text x="76" y="472" class="body" fill="#77716e">Open space · quiet neutrals · simple accents</text>
+  </g>
+
+  <!-- Cyber neon -->
+  <g transform="translate(76 554)" filter="url(#shadow)">
+    <rect width="624" height="370" rx="18" fill="#080d12" stroke="#235b58"/>
+    <rect width="145" height="370" rx="18" fill="#0b1217"/>
+    <path d="M145 0v370" stroke="#1b3537"/>
+    <rect x="18" y="18" width="24" height="24" rx="7" fill="#102724"/>
+    <path d="M25 35l5-12 5 12-5-3z" fill="#74f6c2"/>
+    <text x="50" y="35" class="sans" font-size="14" font-weight="700" fill="#e5fff7">DoomGPT</text>
+    <rect x="17" y="61" width="111" height="31" rx="7" fill="#11231f" stroke="#28594e"/>
+    <text x="30" y="81" class="tiny" fill="#d7f9ec">＋  New chat</text>
+    <text x="20" y="120" class="mono" font-size="9" fill="#699489">RECENT</text>
+    <rect x="13" y="132" width="120" height="30" rx="6" fill="#142322"/>
+    <circle cx="26" cy="147" r="3" fill="#70f1c0"/>
+    <text x="36" y="151" class="tiny" fill="#d4e8e2">Security roadmap</text>
+    <text x="36" y="184" class="tiny" fill="#7e9992">Linux lab notes</text>
+    <text x="36" y="213" class="tiny" fill="#7e9992">Fix my script</text>
+    <circle cx="29" cy="329" r="12" fill="#18322d"/>
+    <text x="29" y="333" text-anchor="middle" class="tiny" fill="#78eec1">D</text>
+    <text x="48" y="327" class="tiny" fill="#dcebe6">Your account</text>
+    <text x="48" y="341" class="tiny" fill="#79938c">Help Agent</text>
+    <text x="170" y="31" class="tiny" fill="#88a59d">Help Agent</text>
+    <rect x="559" y="15" width="47" height="24" rx="6" fill="#10231f" stroke="#347267"/>
+    <text x="582" y="31" text-anchor="middle" class="mono" font-size="9" fill="#83f5cf">PRO</text>
+    <circle cx="386" cy="108" r="28" fill="#11211e" stroke="#36766c"/>
+    <path d="M378 119l8-21 8 21-8-5z" fill="#71f2c1"/>
+    <text x="386" y="161" text-anchor="middle" class="sans" font-size="20" font-weight="700" fill="#e9fff7">Explore. Learn. Secure.</text>
+    <text x="386" y="184" text-anchor="middle" class="tiny" fill="#90aaa2">A focused space for authorized security work</text>
+    <rect x="176" y="211" width="189" height="48" rx="9" fill="#0e191b" stroke="#285049"/>
+    <text x="190" y="230" class="tiny" fill="#79eec3">01  LEARN</text>
+    <text x="190" y="247" class="tiny" fill="#cee1da">Build a learning path</text>
+    <rect x="375" y="211" width="211" height="48" rx="9" fill="#0e191b" stroke="#285049"/>
+    <text x="389" y="230" class="tiny" fill="#79eec3">02  PRACTICE</text>
+    <text x="389" y="247" class="tiny" fill="#cee1da">Explore a safe lab</text>
+    <rect x="176" y="276" width="410" height="50" rx="12" fill="#0b1417" stroke="#315953"/>
+    <text x="193" y="306" class="tiny" fill="#76928b">Message DoomGPT...</text>
+    <circle cx="559" cy="301" r="15" fill="url(#neon)"/>
+    <path d="M559 307v-12m-5 5 5-5 5 5" fill="none" stroke="#09201b" stroke-width="1.7"/>
+    <rect x="76" y="390" width="104" height="28" rx="14" fill="#112521"/>
+    <text x="128" y="408" text-anchor="middle" class="tag" fill="#7fecc3">03 · BOLDER</text>
+    <text x="76" y="448" class="label" fill="#f0faf7">Cyber neon</text>
+    <text x="76" y="472" class="body" fill="#91aaa3">Deep navy · neon mint · higher visual energy</text>
+  </g>
+
+  <!-- Light technical -->
+  <g transform="translate(740 554)" filter="url(#shadow)">
+    <rect width="624" height="370" rx="18" fill="#f4f7fa" stroke="#d4dee8"/>
+    <rect width="145" height="370" rx="18" fill="#eaf0f5"/>
+    <path d="M145 0v370" stroke="#dbe3eb"/>
+    <rect x="18" y="18" width="24" height="24" rx="7" fill="#f8e9e7"/>
+    <path d="M25 35l5-12 5 12-5-3z" fill="#d95249"/>
+    <text x="50" y="35" class="sans" font-size="14" font-weight="700" fill="#202c39">DoomGPT</text>
+    <rect x="17" y="61" width="111" height="31" rx="7" fill="#fff" stroke="#d9e1e9"/>
+    <text x="30" y="81" class="tiny" fill="#2a3643">＋  New chat</text>
+    <text x="20" y="120" class="mono" font-size="9" fill="#788896">RECENT</text>
+    <rect x="13" y="132" width="120" height="30" rx="6" fill="#dde7ef"/>
+    <circle cx="26" cy="147" r="3" fill="#d95249"/>
+    <text x="36" y="151" class="tiny" fill="#293642">Security roadmap</text>
+    <text x="36" y="184" class="tiny" fill="#637382">Linux lab notes</text>
+    <text x="36" y="213" class="tiny" fill="#637382">Fix my script</text>
+    <circle cx="29" cy="329" r="12" fill="#dce8f0"/>
+    <text x="29" y="333" text-anchor="middle" class="tiny" fill="#41667c">D</text>
+    <text x="48" y="327" class="tiny" fill="#293642">Your account</text>
+    <text x="48" y="341" class="tiny" fill="#788896">Help Agent</text>
+    <text x="170" y="31" class="tiny" fill="#647382">Help Agent</text>
+    <rect x="559" y="15" width="47" height="24" rx="6" fill="#f8e9e7"/>
+    <text x="582" y="31" text-anchor="middle" class="mono" font-size="9" fill="#a64b44">PRO</text>
+    <circle cx="386" cy="110" r="27" fill="#e7eff5" stroke="#cad9e4"/>
+    <path d="M378 121l8-21 8 21-8-5z" fill="#d95249"/>
+    <text x="386" y="162" text-anchor="middle" class="sans" font-size="20" font-weight="700" fill="#202c39">Build skills with confidence.</text>
+    <text x="386" y="184" text-anchor="middle" class="tiny" fill="#647382">Practical help for ethical security learning</text>
+    <rect x="176" y="211" width="189" height="48" rx="9" fill="#fff" stroke="#d8e1e8"/>
+    <text x="190" y="230" class="tiny" fill="#bd5149">01  LEARN</text>
+    <text x="190" y="247" class="tiny" fill="#344350">Build a learning path</text>
+    <rect x="375" y="211" width="211" height="48" rx="9" fill="#fff" stroke="#d8e1e8"/>
+    <text x="389" y="230" class="tiny" fill="#bd5149">02  PRACTICE</text>
+    <text x="389" y="247" class="tiny" fill="#344350">Explore a safe lab</text>
+    <rect x="176" y="276" width="410" height="50" rx="12" fill="#fff" stroke="#d1dce5"/>
+    <text x="193" y="306" class="tiny" fill="#8a98a4">Message DoomGPT...</text>
+    <circle cx="559" cy="301" r="15" fill="#d95249"/>
+    <path d="M559 307v-12m-5 5 5-5 5 5" fill="none" stroke="#fff" stroke-width="1.7"/>
+    <rect x="740" y="390" width="109" height="28" rx="14" fill="#e3ebf2"/>
+    <text x="794" y="408" text-anchor="middle" class="tag" fill="#5a7287">04 · DAY MODE</text>
+    <text x="740" y="448" class="label" fill="#202c39">Light technical</text>
+    <text x="740" y="472" class="body" fill="#647382">Soft slate · paper white · accessible contrast</text>
+  </g>
+
+  <text x="720" y="985" text-anchor="middle" class="tiny" fill="#837a77">Recommended direction: Premium dark workspace + Light technical theme option</text>
+</svg>
