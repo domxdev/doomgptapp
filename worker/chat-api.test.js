@@ -5,7 +5,7 @@ import worker, { callDoomGPT, generateChatReply, getBillingStatus } from "./inde
 const originalFetch = globalThis.fetch;
 const messages = [{ role: "user", content: "Hello" }];
 
-function makeDatabaseMock() {
+function makeDatabaseMock(pushTokens = []) {
   const statements = [];
   return {
     statements,
@@ -19,6 +19,9 @@ function makeDatabaseMock() {
         },
         async run() {
           statements.push({ query: this.query, values: this.values });
+        },
+        async all() {
+          return { results: this.query.includes("SELECT token FROM device_push_tokens") ? pushTokens : [] };
         },
       };
     },
@@ -197,6 +200,41 @@ test("does not fail over after the caller cancels", async () => {
   assert.equal(callCount, 0);
 });
 
+test("registers an authenticated device token for push notifications", async () => {
+  const statements = [];
+  const DB = {
+    prepare(query) {
+      return {
+        values: [],
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+        async first() {
+          return { id: "user-1", email: "user@example.com" };
+        },
+        async run() {
+          statements.push({ query, values: this.values });
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/notifications/device", {
+    method: "POST",
+    headers: {
+      Cookie: "doomgpt_session=test-session",
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ token: "firebase-device-token" }),
+  }), { DB });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(statements, [{
+    query: "INSERT INTO device_push_tokens (user_id, token) VALUES (?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, updated_at = datetime('now')",
+    values: ["user-1", "firebase-device-token"],
+  }]);
+});
+
 test("returns and persists a completed reply", async () => {
   globalThis.fetch = async () => Response.json({ response: "Saved reply." });
   const DB = makeDatabaseMock();
@@ -214,6 +252,55 @@ test("returns and persists a completed reply", async () => {
   assert.match(DB.statements[0].query, /status = 'complete'/);
   assert.deepEqual(DB.statements[0].values, ["Saved reply.", "reply-1", "chat-1"]);
   assert.match(DB.statements[1].query, /UPDATE chats/);
+});
+
+test("sends a high-priority FCM alert after a reply completes", async () => {
+  const keyPair = await crypto.subtle.generateKey({
+    name: "RSASSA-PKCS1-v1_5",
+    modulusLength: 2048,
+    publicExponent: new Uint8Array([1, 0, 1]),
+    hash: "SHA-256",
+  }, true, ["sign", "verify"]);
+  const privateKey = Buffer.from(await crypto.subtle.exportKey("pkcs8", keyPair.privateKey)).toString("base64");
+  let pushMessage;
+  globalThis.fetch = async (url, options) => {
+    if (url === "https://doomapi.2gpt.workers.dev") {
+      return Response.json({ response: "Your reply is ready." });
+    }
+    if (url === "https://oauth2.googleapis.com/token") {
+      return Response.json({ access_token: "test-access-token" });
+    }
+    if (String(url).startsWith("https://fcm.googleapis.com/v1/projects/test-project/")) {
+      assert.equal(options.headers.Authorization, "Bearer test-access-token");
+      pushMessage = JSON.parse(options.body).message;
+      return Response.json({ name: "projects/test-project/messages/1" });
+    }
+    throw new Error(`Unexpected request: ${url}`);
+  };
+  const DB = makeDatabaseMock([{ token: "firebase-device-token" }]);
+
+  await generateChatReply({
+    DB,
+    FCM_PROJECT_ID: "test-project",
+    FCM_CLIENT_EMAIL: "firebase@example.iam.gserviceaccount.com",
+    FCM_PRIVATE_KEY: `-----BEGIN PRIVATE KEY-----\n${privateKey}\n-----END PRIVATE KEY-----`,
+  }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    messages,
+    usedTrialReply: false,
+  });
+
+  assert.deepEqual(pushMessage, {
+    token: "firebase-device-token",
+    notification: { title: "DoomGPT", body: "Your reply is ready." },
+    data: { chatId: "chat-1" },
+    android: {
+      priority: "HIGH",
+      notification: { channel_id: "doomgpt_replies", sound: "default" },
+    },
+  });
 });
 
 test("marks a failed reply and refunds its trial reply", async () => {

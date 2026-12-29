@@ -1,4 +1,7 @@
 import { Children, isValidElement, useEffect, useRef, useState } from "react";
+import { Capacitor } from "@capacitor/core";
+import { LocalNotifications } from "@capacitor/local-notifications";
+import { PushNotifications } from "@capacitor/push-notifications";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import hljs from "highlight.js/lib/common";
@@ -27,6 +30,7 @@ const ORION_TTS_URL = "https://tts.ehijieagbonhese25.workers.dev/tts";
 const CACHED_ACCOUNT_KEY = "doomgpt.cachedAccount";
 const THEME_STORAGE_KEY = "doomgpt.theme";
 const DEFAULT_CHAT_AGENT = "help";
+const IS_ANDROID_APP = Capacitor.getPlatform() === "android";
 
 function MarkdownCodeBlock({ children }) {
   const [copyStatus, setCopyStatus] = useState("");
@@ -119,8 +123,9 @@ function App() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [notificationPermission, setNotificationPermission] = useState(
-    () => typeof Notification === "undefined" ? "unavailable" : Notification.permission,
+    () => IS_ANDROID_APP ? "default" : typeof Notification === "undefined" ? "unavailable" : Notification.permission,
   );
+  const [notificationError, setNotificationError] = useState("");
   const [upgradeOpen, setUpgradeOpen] = useState(false);
   const [billing, setBilling] = useState(null);
   const [billingLoading, setBillingLoading] = useState(false);
@@ -266,6 +271,97 @@ function App() {
       active = false;
       window.clearInterval(intervalId);
       pendingChatIdsRef.current.clear();
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!IS_ANDROID_APP || !user || user.offline) return;
+    let active = true;
+    const listeners = [];
+    async function addListener(eventName, handler) {
+      const listener = await PushNotifications.addListener(eventName, handler);
+      if (active) listeners.push(listener);
+      else await listener.remove();
+    }
+
+    async function initializePushNotifications() {
+      await addListener("registration", ({ value }) => {
+        api("/notifications/device", {
+          method: "POST",
+          body: JSON.stringify({ token: value }),
+        }).then(() => setNotificationError("")).catch((error) => {
+          console.error("Could not register this device for DoomGPT notifications.", error);
+          setNotificationError("Could not save this phone's push registration. Check your connection and try again.");
+        });
+      });
+      await addListener("registrationError", (error) => {
+        console.error("Android push notification registration failed.", error);
+        setNotificationError("Could not register this phone for push notifications. Check Firebase setup and try again.");
+      });
+      await addListener("pushNotificationReceived", async (notification) => {
+        if (document.visibilityState === "visible"
+          && activeChatIdRef.current === notification.data?.chatId) return;
+        try {
+          await LocalNotifications.schedule({
+            notifications: [{
+              id: Math.max(1, Date.now() % 2147483647),
+              title: notification.title || "DoomGPT",
+              body: notification.body || "Your reply is ready.",
+              channelId: "doomgpt_replies",
+              extra: notification.data,
+            }],
+          });
+        } catch (error) {
+          console.error("Could not display a DoomGPT notification while the app is open.", error);
+        }
+      });
+      await addListener("pushNotificationActionPerformed", ({ notification }) => {
+        const chatId = notification.data?.chatId;
+        if (typeof chatId === "string" && chatId) {
+          window.location.assign(`/?chatId=${encodeURIComponent(chatId)}`);
+        }
+      });
+      const localActionListener = await LocalNotifications.addListener("localNotificationActionPerformed", ({ notification }) => {
+        const chatId = notification.extra?.chatId;
+        if (typeof chatId === "string" && chatId) {
+          window.location.assign(`/?chatId=${encodeURIComponent(chatId)}`);
+        }
+      });
+      if (active) listeners.push(localActionListener);
+      else await localActionListener.remove();
+
+      await LocalNotifications.createChannel({
+        id: "doomgpt_replies",
+        name: "DoomGPT replies",
+        description: "Alerts when an assistant reply is ready",
+        importance: 5,
+        vibration: true,
+        visibility: 1,
+      });
+      const [localPermission, pushPermission] = await Promise.all([
+        LocalNotifications.checkPermissions(),
+        PushNotifications.checkPermissions(),
+      ]);
+      if (!active) return;
+      const permissionGranted = localPermission.display === "granted"
+        && pushPermission.receive === "granted";
+      setNotificationPermission(permissionGranted
+        ? "granted"
+        : localPermission.display === "denied" || pushPermission.receive === "denied"
+          ? "denied"
+          : "default");
+      if (permissionGranted) await PushNotifications.register();
+    }
+
+    initializePushNotifications().catch((error) => {
+      if (active) {
+        console.error("Could not initialize Android push notifications.", error);
+        setNotificationError("Could not initialize phone notifications. Please try again.");
+      }
+    });
+    return () => {
+      active = false;
+      listeners.forEach((listener) => listener.remove());
     };
   }, [user]);
 
@@ -475,7 +571,7 @@ function App() {
     }
     if ((!text && !documents.length) || sending || documentProcessing
       || messages.some((message) => message.role === "assistant" && message.status === "pending")) return;
-    if (typeof Notification !== "undefined" && Notification.permission === "default") {
+    if (!IS_ANDROID_APP && typeof Notification !== "undefined" && Notification.permission === "default") {
       enableNotifications();
     }
     stopSpeech();
@@ -561,6 +657,35 @@ function App() {
   }
 
   async function enableNotifications() {
+    setNotificationError("");
+    if (IS_ANDROID_APP) {
+      try {
+        const localPermission = await LocalNotifications.requestPermissions();
+        const pushPermission = await PushNotifications.requestPermissions();
+        if (localPermission.display !== "granted" || pushPermission.receive !== "granted") {
+          setNotificationPermission(
+            localPermission.display === "denied" || pushPermission.receive === "denied"
+              ? "denied"
+              : "default",
+          );
+          return;
+        }
+        await LocalNotifications.createChannel({
+          id: "doomgpt_replies",
+          name: "DoomGPT replies",
+          description: "Alerts when an assistant reply is ready",
+          importance: 5,
+          vibration: true,
+          visibility: 1,
+        });
+        await PushNotifications.register();
+        setNotificationPermission("granted");
+      } catch (error) {
+        console.error("Could not enable Android push notifications.", error);
+        setNotificationError("Phone notifications could not be enabled. Please try again.");
+      }
+      return;
+    }
     if (typeof Notification === "undefined") {
       setNotificationPermission("unavailable");
       return;
@@ -569,7 +694,7 @@ function App() {
       setNotificationPermission(await Notification.requestPermission());
     } catch (error) {
       console.error("Could not request notification permission.", error);
-      setNotificationPermission("denied");
+      setNotificationError("Notifications could not be enabled. Please try again.");
     }
   }
 
@@ -1087,11 +1212,12 @@ function App() {
             </button>
           </div>
           <div className="settings-row">
-            <div><strong>Reply notifications</strong><small>{notificationPermission === "granted" ? "You will be notified when a reply finishes while you're away from its chat." : notificationPermission === "denied" ? "Notifications are blocked in your browser settings." : notificationPermission === "unavailable" ? "Notifications are not available in this browser." : "Allow notifications to know when a reply is ready while you're away from its chat."}</small></div>
-            <button className="theme-toggle" type="button" onClick={enableNotifications} disabled={notificationPermission === "granted" || notificationPermission === "unavailable"}>
-              <Bell size={14} />{notificationPermission === "granted" ? "Enabled" : notificationPermission === "denied" ? "Blocked" : "Enable"}
+            <div><strong>Reply notifications</strong><small>{notificationPermission === "granted" ? IS_ANDROID_APP ? "Phone alerts are enabled for replies, even when DoomGPT is closed." : "You will be notified when a reply finishes while you're away from its chat." : notificationPermission === "denied" ? IS_ANDROID_APP ? "Notifications are blocked in Android app settings." : "Notifications are blocked in your browser settings." : notificationPermission === "unavailable" ? "Notifications are not available in this browser." : IS_ANDROID_APP ? "Enable phone alerts to get replies when DoomGPT is closed." : "Allow notifications to know when a reply is ready while you're away from its chat."}</small></div>
+            <button className="theme-toggle" type="button" onClick={enableNotifications} disabled={(notificationPermission === "granted" && !notificationError) || notificationPermission === "unavailable"}>
+              <Bell size={14} />{notificationError ? "Retry" : notificationPermission === "granted" ? "Enabled" : notificationPermission === "denied" ? "Blocked" : "Enable"}
             </button>
           </div>
+          {notificationError && <p className="theme-error" role="status">{notificationError}</p>}
           {themeError && <p className="theme-error" role="status">{themeError}</p>}
           <div className="settings-account">
             <span>ACCOUNT</span><p>{user.email}</p>

@@ -15,6 +15,8 @@ Choose **Help Agent** or **Code Agent** from the chat header. Help Agent is avai
 
 Install Android Studio with its Android SDK, and install the JDK version required by the generated Gradle project. Deploy the DoomGPT app Worker first; the chat-generation API URL alone does not provide sign-in, D1 history, trial, or Paystack routes. Set `VITE_API_BASE_URL` to the deployed app Worker origin before building, then run `npm run android:apk`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
+Android reply alerts use Firebase Cloud Messaging (FCM), so configure a Firebase Android app with package name `com.doomgpt.app` and put its `google-services.json` at `android/app/google-services.json` (this file is ignored by Git). Set the Worker secrets `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, and `FCM_PRIVATE_KEY` from a Firebase service account that can send FCM messages; use `npx wrangler secret put <NAME>` for each secret and never commit the service-account key. Apply the D1 migration and deploy the Worker before installing the updated APK. In the app, enable **Reply notifications** in Settings and allow Android's notification permission. Android can then display a system notification while the app is backgrounded or closed; tapping it opens the relevant chat. Foreground alerts use the same Android notification channel.
+
 ## Offline web app
 
 Open DoomGPT online once to cache the app shell and install its service worker. You can then install it from your browser's install option and reopen the dashboard offline after signing in at least once. Offline mode keeps only the last account email on this device to reopen the dashboard; sign-in, chat, billing, and conversation sync still require a connection. Conversation contents and credentials are not stored for offline use.
@@ -33,7 +35,7 @@ Hold a text-only user message or select **Edit** to change it. Sending the edit 
 
 Choose **Light** or **Dark** in Settings to switch the workspace theme. The preference is saved on the current device.
 
-Replies are saved before generation begins, and the chat request stays open until the selected API returns. You can switch chats while a reply is in progress, but reloading or closing the app may interrupt that request. The browser asks for notification permission when you send your first message. Allow it to get a browser notification showing a preview of the reply and the DoomGPT logo; you can also enable notifications in Settings. Keep the app open in a background tab for notifications; the current setup does not send push notifications after the browser or app has been fully closed.
+Replies are saved before generation begins, and the chat request stays open until the selected API returns. You can switch chats while a reply is in progress. Android uses FCM for system notifications after the reply finishes, including when DoomGPT is not open, once Firebase and Worker credentials are configured. The installed website continues to use browser notifications and must remain open in a background tab; it does not use FCM.
 
 PowerShell example:
 
@@ -48,7 +50,7 @@ For local Paystack test payments, create an ignored `.dev.vars` file with `PAYST
 
 1. This repository is configured to use the `doomgpt` D1 database in its Cloudflare account. If deploying to another account, create a D1 database and update `database_name` and `database_id` in `wrangler.jsonc`.
 2. Apply the schema to the remote database: `npx wrangler d1 migrations apply doomgpt --remote`.
-3. Configure `PAYSTACK_SECRET_KEY` with `npx wrangler secret put PAYSTACK_SECRET_KEY`.
+3. Configure `PAYSTACK_SECRET_KEY` and the three `FCM_*` secrets with `npx wrangler secret put <NAME>`.
 4. Deploy with `npm run deploy`.
 
 The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, a server-enforced trial, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.

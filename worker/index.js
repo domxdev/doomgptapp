@@ -82,6 +82,111 @@ function randomHex(length = 32) {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(length)));
 }
 
+function base64UrlEncode(value) {
+  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+async function getFcmAccessToken(env) {
+  const clientEmail = env.FCM_CLIENT_EMAIL;
+  const privateKey = env.FCM_PRIVATE_KEY?.replace(/\\n/g, "\n");
+  if (!clientEmail || !privateKey || !env.FCM_PROJECT_ID) {
+    throw new Error("Firebase push credentials are not configured.");
+  }
+
+  const now = Math.floor(Date.now() / 1000);
+  const header = base64UrlEncode(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const claims = base64UrlEncode(JSON.stringify({
+    iss: clientEmail,
+    scope: "https://www.googleapis.com/auth/firebase.messaging",
+    aud: "https://oauth2.googleapis.com/token",
+    iat: now,
+    exp: now + 3600,
+  }));
+  const unsignedAssertion = `${header}.${claims}`;
+  const keyBytes = Uint8Array.from(
+    atob(privateKey.replace(/-----BEGIN PRIVATE KEY-----|-----END PRIVATE KEY-----|\s/g, "")),
+    (character) => character.charCodeAt(0),
+  );
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    keyBytes,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign(
+    "RSASSA-PKCS1-v1_5",
+    key,
+    new TextEncoder().encode(unsignedAssertion),
+  );
+  const assertion = `${unsignedAssertion}.${base64UrlEncode(signature)}`;
+  const response = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }),
+  });
+  const result = await response.json().catch(() => null);
+  if (!response.ok || typeof result?.access_token !== "string") {
+    throw new Error(`Firebase authorization failed with status ${response.status}.`);
+  }
+  return result.access_token;
+}
+
+async function sendReplyPushNotifications(env, userId, chatId, content) {
+  const { results: devices } = await env.DB.prepare(
+    "SELECT token FROM device_push_tokens WHERE user_id = ?",
+  ).bind(userId).all();
+  if (!devices.length) return;
+
+  const accessToken = await getFcmAccessToken(env);
+  const preview = content
+    .replace(/```[\s\S]*?```/g, "[code block]")
+    .replace(/\s+/g, " ")
+    .trim();
+  const body = preview ? `${preview.slice(0, 180)}${preview.length > 180 ? "..." : ""}` : "Your reply is ready.";
+
+  await Promise.all(devices.map(async ({ token }) => {
+    try {
+      const response = await fetch(
+        `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(env.FCM_PROJECT_ID)}/messages:send`,
+        {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${accessToken}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            message: {
+              token,
+              notification: { title: "DoomGPT", body },
+              data: { chatId },
+              android: {
+                priority: "HIGH",
+                notification: { channel_id: "doomgpt_replies", sound: "default" },
+              },
+            },
+          }),
+        },
+      );
+      if (response.ok) return;
+
+      const result = await response.json().catch(() => null);
+      if (result?.error?.details?.some((detail) => detail.errorCode === "UNREGISTERED")) {
+        await env.DB.prepare("DELETE FROM device_push_tokens WHERE token = ?").bind(token).run();
+        return;
+      }
+      console.error("Firebase could not deliver a DoomGPT reply notification:", response.status);
+    } catch (error) {
+      console.error("Could not send a DoomGPT reply notification.", error);
+    }
+  }));
+}
 
 export async function getBillingStatus(env, userId) {
   const account = await env.DB.prepare(
@@ -140,6 +245,11 @@ export async function generateChatReply(env, {
       env.DB.prepare("UPDATE chats SET updated_at = datetime('now') WHERE id = ? AND user_id = ?")
         .bind(chatId, userId),
     ]);
+    try {
+      await sendReplyPushNotifications(env, userId, chatId, answer);
+    } catch (error) {
+      console.error("Could not prepare DoomGPT reply push notifications.", error);
+    }
     return { content: answer, status: "complete" };
   } catch (error) {
     console.error("DoomGPT reply failed:", error);
@@ -303,7 +413,11 @@ async function handleApi(request, env) {
   if (pathname === "/api/auth/logout" && method === "POST") {
     const token = parseCookies(request.headers.get("Cookie") || "")[COOKIE_NAME];
     if (token) {
-      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(await hashToken(token)).run();
+      const tokenHash = await hashToken(token);
+      await env.DB.prepare(
+        "DELETE FROM device_push_tokens WHERE user_id = (SELECT user_id FROM sessions WHERE token_hash = ?)",
+      ).bind(tokenHash).run();
+      await env.DB.prepare("DELETE FROM sessions WHERE token_hash = ?").bind(tokenHash).run();
     }
     return json(
       { ok: true },
@@ -319,6 +433,30 @@ async function handleApi(request, env) {
 
   const user = await currentUser(request, env);
   if (!user) return json({ error: "Sign in to continue." }, 401);
+
+  if (pathname === "/api/notifications/device" && method === "POST") {
+    const body = await readJson(request);
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (!token || token.length > 4096) {
+      return json({ error: "A valid notification device token is required." }, 400);
+    }
+    await env.DB.prepare(
+      "INSERT INTO device_push_tokens (user_id, token) VALUES (?, ?) ON CONFLICT(token) DO UPDATE SET user_id = excluded.user_id, updated_at = datetime('now')",
+    ).bind(user.id, token).run();
+    return json({ ok: true });
+  }
+
+  if (pathname === "/api/notifications/device" && method === "DELETE") {
+    const body = await readJson(request);
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (!token || token.length > 4096) {
+      return json({ error: "A valid notification device token is required." }, 400);
+    }
+    await env.DB.prepare(
+      "DELETE FROM device_push_tokens WHERE user_id = ? AND token = ?",
+    ).bind(user.id, token).run();
+    return json({ ok: true });
+  }
 
   if (pathname === "/api/billing/status" && method === "GET") {
     return json({ billing: await getBillingStatus(env, user.id) });
