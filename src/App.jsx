@@ -1212,7 +1212,7 @@ function App() {
       {settingsOpen && <div className="modal-backdrop" onClick={() => setSettingsOpen(false)}>
         <section className="settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-title" onClick={(event) => event.stopPropagation()}>
           <div className="settings-title">
-            <div><span className="auth-kicker">PREFERENCES</span><h2 id="settings-title">Settings</h2></div>
+            <div><span className="auth-kicker">PREFERENCES</span><h2 id="settings-title">Settings</h2><p>Manage your account and workspace preferences.</p></div>
             <button className="icon-button" aria-label="Close settings" onClick={() => setSettingsOpen(false)}><X size={18} /></button>
           </div>
           <div className="settings-row">
