@@ -31,6 +31,17 @@ function makeDatabaseMock(pushTokens = []) {
   };
 }
 
+async function passwordHash(password, salt) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const saltBytes = Uint8Array.from(salt.match(/.{2}/g), (part) => parseInt(part, 16));
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: saltBytes, iterations: 100000, hash: "SHA-256" },
+    key,
+    256,
+  );
+  return [...new Uint8Array(bits)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
 afterEach(() => {
   globalThis.fetch = originalFetch;
 });
@@ -280,6 +291,63 @@ test("awards two banked credits after a referred signup succeeds", async () => {
   assert.equal(batches[0][0].values[5], "referrer-1");
   assert.match(batches[0][1].query, /bonus_credits = bonus_credits \+ \?/);
   assert.deepEqual(batches[0][1].values, [2, "referrer-1", batches[0][0].values[0], "referrer-1"]);
+});
+
+test("suspended users cannot create new sessions", async () => {
+  const password = "secure-password";
+  const salt = "00112233445566778899aabbccddeeff";
+  const queries = [];
+  const DB = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        async first() {
+          queries.push(query);
+          return {
+            id: "suspended-user",
+            email: "suspended@example.com",
+            password_hash: await passwordHash(password, salt),
+            password_salt: salt,
+            is_suspended: 1,
+          };
+        },
+        async run() {
+          queries.push(query);
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "suspended@example.com", password }),
+  }), { DB });
+
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /suspended/i);
+  assert.equal(queries.length, 1);
+  assert.match(queries[0], /is_suspended/);
+});
+
+test("suspended users cannot use existing sessions", async () => {
+  const queries = [];
+  const DB = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        async first() {
+          queries.push(query);
+          return null;
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/auth/me", {
+    headers: { Cookie: "doomgpt_session=old-session-token" },
+  }), { DB });
+
+  assert.equal(response.status, 401);
+  assert.match(queries[0], /users\.is_suspended = 0/);
 });
 
 test("returns and persists a completed reply", async () => {

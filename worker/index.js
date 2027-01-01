@@ -392,7 +392,7 @@ async function currentUser(request, env) {
   const token = parseCookies(request.headers.get("Cookie") || "")[COOKIE_NAME];
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > unixepoch()",
+    "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > unixepoch() AND users.is_suspended = 0",
   ).bind(await hashToken(token)).first();
 }
 
@@ -540,11 +540,14 @@ async function handleApi(request, env) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const user = await env.DB.prepare(
-      "SELECT id, email, password_hash, password_salt FROM users WHERE email = ?",
+      "SELECT id, email, password_hash, password_salt, is_suspended FROM users WHERE email = ?",
     ).bind(email).first();
     const candidateHash = await hashPassword(password, user?.password_salt || "00".repeat(16));
     if (!user || !hashesMatch(candidateHash, user.password_hash)) {
       return json({ error: "Email or password is incorrect." }, 401);
+    }
+    if (user.is_suspended) {
+      return json({ error: "This account has been suspended. Contact support for assistance." }, 403);
     }
     const token = await createSession(user.id, env);
     return json(

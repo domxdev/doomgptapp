@@ -198,6 +198,7 @@ export default {
       const { results } = await env.DB.prepare(
         `SELECT users.id, users.email, users.created_at, users.weekly_credits_used,
                 users.weekly_window_started_at, users.bonus_credits, users.plan_expires_at,
+                users.is_suspended,
                 (SELECT COUNT(*) FROM users referred WHERE referred.referred_by = users.id) AS referral_count
          FROM users ORDER BY users.created_at DESC`
       ).all();
@@ -246,6 +247,27 @@ export default {
         env.DB.prepare('DELETE FROM users WHERE id = ?').bind(user.id),
       ]);
       return json({ ok: true, deleted: email });
+    }
+
+    if (path === '/api/suspension' && request.method === 'POST') {
+      const body = await request.json();
+      const email = String(body.email || '').trim();
+      const suspended = body.suspended;
+      if (!email) return json({ error: 'email required' }, 400);
+      if (typeof suspended !== 'boolean') return json({ error: 'suspended must be true or false' }, 400);
+      const user = await env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)')
+        .bind(email).first();
+      if (!user) return json({ error: 'no user' }, 404);
+      if (suspended) {
+        await env.DB.batch([
+          env.DB.prepare('UPDATE users SET is_suspended = 1 WHERE id = ?').bind(user.id),
+          env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(user.id),
+        ]);
+      } else {
+        await env.DB.prepare('UPDATE users SET is_suspended = 0 WHERE id = ?')
+          .bind(user.id).run();
+      }
+      return json({ ok: true, email, suspended });
     }
 
     if (path === '/api/subscribe' && request.method === 'POST') {
@@ -510,6 +532,8 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
   .badge::before { content: ''; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
   .badge-pro { color: var(--success); background: var(--success-soft); }
   .badge-free { color: var(--text-muted); background: var(--surface-2); border-color: var(--border); }
+  .badge-active { color: var(--success); background: var(--success-soft); }
+  .badge-suspended { color: var(--danger); background: var(--danger-soft); }
   .badge-used { color: var(--warning); background: var(--warning-soft); }
   .badge-avail { color: var(--success); background: var(--success-soft); }
   .badge-role-user { color: var(--brand); background: var(--brand-soft); }
@@ -817,19 +841,21 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       '</div>' +
       '<div class="card"><div class="table-wrap"><table>' +
         '<thead><tr>' +
-          '<th>Email</th><th>Plan</th><th>Expires</th><th>Credits</th><th>Referrals</th><th>Created</th><th style="text-align:right">Actions</th>' +
+          '<th>Email</th><th>Account</th><th>Plan</th><th>Expires</th><th>Credits</th><th>Referrals</th><th>Created</th><th style="text-align:right">Actions</th>' +
         '</tr></thead><tbody>' +
         users.map(u => {
           const e = esc(u.email);
           // Safe JS string inside an HTML attribute
           const arg = esc(JSON.stringify(u.email));
           const pro2 = isActivePlan(u.plan_expires_at);
+          const suspended = Number(u.is_suspended) === 1;
           const weeklyStartedAt = Number(u.weekly_window_started_at) || 0;
           const weeklyUsed = weeklyStartedAt > Date.now() / 1000 - 7 * 86400 ? Number(u.weekly_credits_used) || 0 : 0;
           const weeklyRemaining = Math.max(0, 5 - weeklyUsed);
           const bonusCredits = Math.max(0, Number(u.bonus_credits) || 0);
           return '<tr>' +
             '<td><a href="mailto:' + e + '">' + e + '</a></td>' +
+            '<td><span class="badge ' + (suspended ? 'badge-suspended">Suspended' : 'badge-active">Active') + '</span></td>' +
             '<td>' + (pro2 ? '<span class="badge badge-pro">Pro</span>' : '<span class="badge badge-free">Free</span>') + '</td>' +
             '<td>' + fmtExpiry(u.plan_expires_at) + '</td>' +
             '<td class="num">' + (pro2 ? 'Unlimited' : weeklyRemaining + ' weekly + ' + bonusCredits + ' bonus') + '</td>' +
@@ -839,6 +865,7 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
               '<button class="btn" onclick="grant(' + arg + ',7,this)">+7d</button>' +
               '<button class="btn" onclick="grant(' + arg + ',30,this)">+30d</button>' +
               (pro2 ? '<button class="btn btn-danger" onclick="cancelPlan(' + arg + ')">Cancel plan</button>' : '') +
+              '<button class="btn ' + (suspended ? '' : 'btn-danger') + '" onclick="setSuspension(' + arg + ',' + !suspended + ')">' + (suspended ? 'Restore' : 'Suspend') + '</button>' +
               '<button class="btn" onclick="openPwModal(' + arg + ')">Password</button>' +
               '<button class="btn btn-danger" onclick="delUser(' + arg + ')">Delete</button>' +
             '</div></td>' +
@@ -936,6 +963,24 @@ const DASHBOARD_HTML = `<!DOCTYPE html>
       showTab('users');
     } catch (e) {
       toast('Cancel failed: ' + e.message, true);
+    }
+  }
+
+  async function setSuspension(email, suspended) {
+    const action = suspended ? 'Suspend' : 'Restore';
+    const detail = suspended
+      ? 'Sign-in will be blocked and current sessions revoked.'
+      : 'The user will be able to sign in again.';
+    if (!confirm(action + ' ' + email + '?\\n' + detail)) return;
+    try {
+      await api('/api/suspension', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, suspended })
+      });
+      toast(suspended ? 'Suspended ' + email : 'Restored ' + email);
+      showTab('users');
+    } catch (e) {
+      toast(action + ' failed: ' + e.message, true);
     }
   }
 
