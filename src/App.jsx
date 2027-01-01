@@ -101,7 +101,9 @@ function BrandMark({ className }) {
 function App() {
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
-  const [authMode, setAuthMode] = useState("login");
+  const [authMode, setAuthMode] = useState(
+    () => new URLSearchParams(window.location.search).has("ref") ? "signup" : "login",
+  );
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [email, setEmail] = useState("");
@@ -132,6 +134,7 @@ function App() {
   const [checkoutLoading, setCheckoutLoading] = useState(false);
   const [billingError, setBillingError] = useState("");
   const [billingNotice, setBillingNotice] = useState("");
+  const [referralCopyStatus, setReferralCopyStatus] = useState("");
   const [documents, setDocuments] = useState([]);
   const [documentProcessing, setDocumentProcessing] = useState(false);
   const [copiedId, setCopiedId] = useState("");
@@ -409,9 +412,9 @@ function App() {
   }, [user]);
 
   useEffect(() => {
-    if (!user || user.offline || billing?.isPaid || !billing?.trialResetsAt) return;
+    if (!user || user.offline || billing?.isPaid || !billing?.weeklyCreditsResetsAt) return;
     let active = true;
-    const resetDelay = Math.max(0, billing.trialResetsAt * 1000 - Date.now() + 1000);
+    const resetDelay = Math.max(0, billing.weeklyCreditsResetsAt * 1000 - Date.now() + 1000);
     const timeoutId = window.setTimeout(() => {
       api("/billing/status").then(({ billing: status }) => {
         if (active) setBilling(status);
@@ -424,7 +427,7 @@ function App() {
       active = false;
       window.clearTimeout(timeoutId);
     };
-  }, [user, billing?.isPaid, billing?.trialResetsAt]);
+  }, [user, billing?.isPaid, billing?.weeklyCreditsResetsAt]);
 
   useEffect(() => {
     if (!billing?.isPaid && chatAgent === "code") setChatAgent("help");
@@ -455,9 +458,12 @@ function App() {
     setAuthLoading(true);
     try {
       const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
+      const referralCode = authMode === "signup"
+        ? new URLSearchParams(window.location.search).get("ref")
+        : null;
       const { user: authenticatedUser } = await api(endpoint, {
         method: "POST",
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, ...(referralCode ? { referralCode } : {}) }),
       });
       setUser(authenticatedUser);
       localStorage.setItem(CACHED_ACCOUNT_KEY, authenticatedUser.email);
@@ -467,6 +473,21 @@ function App() {
       setAuthError(error.message);
     } finally {
       setAuthLoading(false);
+    }
+  }
+
+  async function copyReferralLink() {
+    if (!billing?.referralCode) return;
+    setReferralCopyStatus("");
+    try {
+      const appOrigin = API_BASE_URL ? new URL(API_BASE_URL).origin : window.location.origin;
+      const referralUrl = new URL("/", appOrigin);
+      referralUrl.searchParams.set("ref", billing.referralCode);
+      await navigator.clipboard.writeText(referralUrl.toString());
+      setReferralCopyStatus("Invite link copied.");
+    } catch (error) {
+      console.error("Could not copy the referral link.", error);
+      setReferralCopyStatus("Could not copy the invite link.");
     }
   }
 
@@ -1062,12 +1083,13 @@ function App() {
             {messages.length > 0 && <button className="icon-button topbar-export" aria-label="Export conversation as Markdown" title="Export Markdown" onClick={exportConversation}><Download size={16} /></button>}
             {billing && <div className="plan-status">
               <button className={`plan-badge ${billing.isPaid ? "paid" : ""}`} onClick={() => { setBillingError(""); setUpgradeOpen(true); }}>
-                {billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.trialRemaining}/${billing.trialLimit} TODAY`}
+                {billingLoading ? "CHECKING" : billing.isPaid ? "PRO ACTIVE" : `${billing.creditsRemaining} CREDITS`}
               </button>
               {!billing.isPaid && !billingLoading && <small className="plan-renewal">
-                {billing.trialResetsAt
-                  ? `Renews ${new Date(billing.trialResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
-                  : "Renews 24h after first request"}
+                {`${billing.weeklyCreditsRemaining}/5 weekly · ${billing.bonusCredits} bonus saved`}
+                {billing.weeklyCreditsResetsAt
+                  ? ` · Renews ${new Date(billing.weeklyCreditsResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}`
+                  : " · 5 credits renew 7 days after first reply"}
               </small>}
             </div>}
             <span className={`topbar-label ${offlineMode ? "offline" : ""}`}><span className="pulse-dot" /> {offlineMode ? "OFFLINE · READ ONLY" : "PRIVATE SESSION"}</span>
@@ -1200,10 +1222,22 @@ function App() {
           <div className="settings-row">
             <div>
               <strong>Plan</strong>
-              <small>{billing?.isPaid ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}` : `${billing?.trialRemaining ?? 15} of ${billing?.trialLimit ?? 15} free requests left today${billing?.trialResetsAt ? ` · renews ${new Date(billing.trialResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : " · renews 24h after first request"}`}</small>
+              <small>{billing?.isPaid
+                ? `Access through ${new Date(billing.paidUntil * 1000).toLocaleDateString()}`
+                : `${billing?.weeklyCreditsRemaining ?? 5} of 5 weekly credits${billing?.bonusCredits ? ` · ${billing.bonusCredits} bonus credits saved` : ""}${billing?.weeklyCreditsResetsAt ? ` · renews ${new Date(billing.weeklyCreditsResetsAt * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : " · renews 7 days after your first reply"}`}</small>
             </div>
             <button className="settings-plan-button" onClick={() => { setSettingsOpen(false); setBillingError(""); setUpgradeOpen(true); }}>{billing?.isPaid ? "Renew" : "Upgrade"}</button>
           </div>
+          <div className="settings-row">
+            <div>
+              <strong>Invite friends</strong>
+              <small>Earn 2 bonus credits when someone creates an account with your link. Bonus credits stay until used.</small>
+            </div>
+            <button className="settings-plan-button" onClick={copyReferralLink} disabled={!billing?.referralCode}>
+              <Copy size={12} /> Copy link
+            </button>
+          </div>
+          {referralCopyStatus && <p className={referralCopyStatus.startsWith("Could not") ? "billing-error" : "billing-notice"} role="status">{referralCopyStatus}</p>}
           <div className="settings-row">
             <div><strong>Appearance</strong><small>Saved on this device</small></div>
             <button className="theme-toggle" type="button" onClick={() => saveTheme(theme === "dark" ? "light" : "dark")} aria-pressed={theme === "light"}>

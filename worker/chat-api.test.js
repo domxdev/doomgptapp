@@ -124,10 +124,13 @@ test("blocks Code Agent requests from free users", async () => {
   assert.deepEqual(await response.json(), {
     error: "Code Agent is available to Pro users only.",
     billing: {
-      trialLimit: 15,
-      trialUsed: 0,
-      trialRemaining: 15,
-      trialResetsAt: null,
+      weeklyCreditsLimit: 5,
+      weeklyCreditsUsed: 0,
+      weeklyCreditsRemaining: 5,
+      weeklyCreditsResetsAt: null,
+      bonusCredits: 0,
+      creditsRemaining: 5,
+      referralCode: null,
       isPaid: false,
       paidUntil: null,
       priceNaira: 12000,
@@ -235,6 +238,50 @@ test("registers an authenticated device token for push notifications", async () 
   }]);
 });
 
+test("awards two banked credits after a referred signup succeeds", async () => {
+  const batches = [];
+  const DB = {
+    prepare(query) {
+      return {
+        query,
+        values: [],
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+        async first() {
+          return query.includes("SELECT id FROM users WHERE referral_code = ?")
+            ? { id: "referrer-1" }
+            : null;
+        },
+        async run() {},
+      };
+    },
+    async batch(statements) {
+      batches.push(statements.map(({ query, values }) => ({ query, values })));
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/auth/signup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      email: "new-user@example.com",
+      password: "secure-password",
+      referralCode: "A1B2C3D4E5F60718",
+    }),
+  }), { DB });
+
+  assert.equal(response.status, 201);
+  assert.equal(batches.length, 1);
+  assert.equal(batches[0].length, 2);
+  assert.match(batches[0][0].query, /referral_code, referred_by/);
+  assert.equal(batches[0][0].values[1], "new-user@example.com");
+  assert.equal(batches[0][0].values[4].length, 16);
+  assert.equal(batches[0][0].values[5], "referrer-1");
+  assert.match(batches[0][1].query, /bonus_credits = bonus_credits \+ \?/);
+  assert.deepEqual(batches[0][1].values, [2, "referrer-1", batches[0][0].values[0], "referrer-1"]);
+});
+
 test("returns and persists a completed reply", async () => {
   globalThis.fetch = async () => Response.json({ response: "Saved reply." });
   const DB = makeDatabaseMock();
@@ -244,7 +291,7 @@ test("returns and persists a completed reply", async () => {
     userId: "user-1",
     assistantMessageId: "reply-1",
     messages,
-    usedTrialReply: false,
+    creditSource: "paid",
   });
 
   assert.equal(DB.statements.length, 2);
@@ -289,7 +336,7 @@ test("sends a high-priority FCM alert after a reply completes", async () => {
     userId: "user-1",
     assistantMessageId: "reply-1",
     messages,
-    usedTrialReply: false,
+    creditSource: "paid",
   });
 
   assert.deepEqual(pushMessage, {
@@ -303,7 +350,7 @@ test("sends a high-priority FCM alert after a reply completes", async () => {
   });
 });
 
-test("marks a failed reply and refunds its trial reply", async () => {
+test("marks a failed reply and refunds its weekly credit", async () => {
   globalThis.fetch = async () => new Response("Unavailable.", { status: 503 });
   const DB = makeDatabaseMock();
 
@@ -312,7 +359,8 @@ test("marks a failed reply and refunds its trial reply", async () => {
     userId: "user-1",
     assistantMessageId: "reply-1",
     messages,
-    usedTrialReply: true,
+    creditSource: "weekly",
+    weeklyWindowStartedAt: 12345,
   });
 
   assert.match(DB.statements[0].query, /status = 'failed'/);
@@ -321,7 +369,24 @@ test("marks a failed reply and refunds its trial reply", async () => {
     "reply-1",
     "chat-1",
   ]);
-  assert.match(DB.statements[1].query, /trial_replies_used = MAX/);
+  assert.match(DB.statements[1].query, /weekly_credits_used = MAX/);
+  assert.deepEqual(DB.statements[1].values, ["user-1", 12345]);
+});
+
+test("returns a failed referral reply credit to the banked balance", async () => {
+  globalThis.fetch = async () => new Response("Unavailable.", { status: 503 });
+  const DB = makeDatabaseMock();
+
+  await generateChatReply({ DB }, {
+    chatId: "chat-1",
+    userId: "user-1",
+    assistantMessageId: "reply-1",
+    messages,
+    creditSource: "bonus",
+  });
+
+  assert.match(DB.statements[1].query, /bonus_credits = bonus_credits \+ 1/);
+  assert.deepEqual(DB.statements[1].values, ["user-1"]);
 });
 
 test("explains provider quota errors in the failed reply", async () => {
@@ -336,7 +401,7 @@ test("explains provider quota errors in the failed reply", async () => {
     userId: "user-1",
     assistantMessageId: "reply-1",
     messages,
-    usedTrialReply: false,
+    creditSource: "paid",
   });
 
   assert.equal(
@@ -357,7 +422,7 @@ test("explains when the API model is misconfigured", async () => {
     userId: "user-1",
     assistantMessageId: "reply-1",
     messages,
-    usedTrialReply: false,
+    creditSource: "paid",
   });
 
   assert.equal(
@@ -366,8 +431,8 @@ test("explains when the API model is misconfigured", async () => {
   );
 });
 
-test("reports the 15-request limit and its rolling 24-hour renewal", async () => {
-  const trialWindowStartedAt = Math.floor(Date.now() / 1000) - 60;
+test("reports weekly and banked referral credits with the renewal time", async () => {
+  const weeklyWindowStartedAt = Math.floor(Date.now() / 1000) - 60;
   const DB = {
     prepare() {
       return {
@@ -376,8 +441,10 @@ test("reports the 15-request limit and its rolling 24-hour renewal", async () =>
         },
         async first() {
           return {
-            trialUsed: 3,
-            trialWindowStartedAt,
+            weeklyCreditsUsed: 3,
+            weeklyWindowStartedAt,
+            bonusCredits: 2,
+            referralCode: "a1b2c3d4e5f60718",
             paidUntil: 0,
           };
         },
@@ -387,12 +454,16 @@ test("reports the 15-request limit and its rolling 24-hour renewal", async () =>
 
   const billing = await getBillingStatus({ DB }, "user-1");
 
-  assert.equal(billing.trialLimit, 15);
-  assert.equal(billing.trialRemaining, 12);
-  assert.equal(billing.trialResetsAt, trialWindowStartedAt + 24 * 60 * 60);
+  assert.equal(billing.weeklyCreditsLimit, 5);
+  assert.equal(billing.weeklyCreditsUsed, 3);
+  assert.equal(billing.weeklyCreditsRemaining, 2);
+  assert.equal(billing.bonusCredits, 2);
+  assert.equal(billing.creditsRemaining, 4);
+  assert.equal(billing.referralCode, "a1b2c3d4e5f60718");
+  assert.equal(billing.weeklyCreditsResetsAt, weeklyWindowStartedAt + 7 * 24 * 60 * 60);
 });
 
-test("renews the 15-request allowance after 24 hours", async () => {
+test("renews the five weekly credits after seven days without expiring bonus credits", async () => {
   const DB = {
     prepare() {
       return {
@@ -401,8 +472,9 @@ test("renews the 15-request allowance after 24 hours", async () => {
         },
         async first() {
           return {
-            trialUsed: 15,
-            trialWindowStartedAt: Math.floor(Date.now() / 1000) - 24 * 60 * 60 - 1,
+            weeklyCreditsUsed: 5,
+            weeklyWindowStartedAt: Math.floor(Date.now() / 1000) - 7 * 24 * 60 * 60 - 1,
+            bonusCredits: 4,
             paidUntil: 0,
           };
         },
@@ -412,6 +484,9 @@ test("renews the 15-request allowance after 24 hours", async () => {
 
   const billing = await getBillingStatus({ DB }, "user-1");
 
-  assert.equal(billing.trialRemaining, 15);
-  assert.equal(billing.trialResetsAt, null);
+  assert.equal(billing.weeklyCreditsUsed, 0);
+  assert.equal(billing.weeklyCreditsRemaining, 5);
+  assert.equal(billing.bonusCredits, 4);
+  assert.equal(billing.creditsRemaining, 9);
+  assert.equal(billing.weeklyCreditsResetsAt, null);
 });

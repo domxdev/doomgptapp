@@ -1,6 +1,6 @@
 # DoomGPT
 
-DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. Free accounts get 15 successful AI replies per rolling 24-hour period; the period starts with the first reply, and the app shows the next renewal time. A verified Paystack payment of NGN 12,000 adds 30 days of access.
+DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. Free accounts get five successful AI replies per rolling seven-day period; the period starts with the first reply, and the app shows the next renewal time. Each successful signup through a referral link gives the referrer two banked credits that do not expire. A verified Paystack payment of NGN 12,000 adds 30 days of access.
 
 ## Run locally
 
@@ -13,7 +13,7 @@ Choose **Help Agent** or **Code Agent** from the chat header. Help Agent is avai
 
 ## Android APK
 
-Install Android Studio with its Android SDK, and install the JDK version required by the generated Gradle project. Deploy the DoomGPT app Worker first; the chat-generation API URL alone does not provide sign-in, D1 history, trial, or Paystack routes. Set `VITE_API_BASE_URL` to the deployed app Worker origin before building, then run `npm run android:apk`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
+Install Android Studio with its Android SDK, and install the JDK version required by the generated Gradle project. Deploy the DoomGPT app Worker first; the chat-generation API URL alone does not provide sign-in, D1 history, credits, referrals, or Paystack routes. Set `VITE_API_BASE_URL` to the deployed app Worker origin before building, then run `npm run android:apk`. The debug APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`.
 
 Android reply alerts use Firebase Cloud Messaging (FCM), so configure a Firebase Android app with package name `com.doomgpt.app` and put its `google-services.json` at `android/app/google-services.json` (this file is ignored by Git). Set the Worker secrets `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, and `FCM_PRIVATE_KEY` from a Firebase service account that can send FCM messages; use `npx wrangler secret put <NAME>` for each secret and never commit the service-account key. Apply the D1 migration and deploy the Worker before installing the updated APK. In the app, enable **Reply notifications** in Settings and allow Android's notification permission. Android can then display a system notification while the app is backgrounded or closed; tapping it opens the relevant chat. Foreground alerts use the same Android notification channel.
 
@@ -49,8 +49,8 @@ For local Paystack test payments, create an ignored `.dev.vars` file with `PAYST
 ## Deploy
 
 1. This repository is configured to use the `doomgpt` D1 database in its Cloudflare account. If deploying to another account, create a D1 database and update `database_name` and `database_id` in `wrangler.jsonc`.
-2. Apply the schema to the remote database: `npx wrangler d1 migrations apply doomgpt --remote`.
+2. Apply the schema and weekly-credit/referral migration to the remote database: `npx wrangler d1 migrations apply doomgpt --remote`.
 3. Configure `PAYSTACK_SECRET_KEY` and the three `FCM_*` secrets with `npx wrangler secret put <NAME>`.
 4. Deploy with `npm run deploy`.
 
-The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, a server-enforced trial, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.
+The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, server-enforced weekly and referral credits, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.

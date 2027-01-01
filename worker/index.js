@@ -5,8 +5,9 @@ const COOKIE_NAME = "doomgpt_session";
 const SESSION_DAYS = 30;
 const PASSWORD_ITERATIONS = 100000;
 const MAX_MESSAGE_LENGTH = 8000;
-const FREE_TRIAL_REPLIES = 15;
-const TRIAL_WINDOW_SECONDS = 24 * 60 * 60;
+const WEEKLY_FREE_CREDITS = 5;
+const WEEKLY_WINDOW_SECONDS = 7 * 24 * 60 * 60;
+const REFERRAL_BONUS_CREDITS = 2;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
@@ -300,29 +301,42 @@ async function sendReplyPushNotifications(env, userId, chatId, content) {
 
 export async function getBillingStatus(env, userId) {
   const account = await env.DB.prepare(
-    "SELECT trial_replies_used AS trialUsed, trial_window_started_at AS trialWindowStartedAt, plan_expires_at AS paidUntil FROM users WHERE id = ?",
+    "SELECT weekly_credits_used AS weeklyCreditsUsed, weekly_window_started_at AS weeklyWindowStartedAt, bonus_credits AS bonusCredits, referral_code AS referralCode, plan_expires_at AS paidUntil FROM users WHERE id = ?",
   ).bind(userId).first();
   const now = Math.floor(Date.now() / 1000);
   const paidUntil = Number(account?.paidUntil || 0);
   const isPaid = paidUntil > now;
-  const trialWindowStartedAt = Number(account?.trialWindowStartedAt || 0);
-  const trialWindowIsActive = trialWindowStartedAt > now - TRIAL_WINDOW_SECONDS;
-  const trialUsed = trialWindowIsActive ? Number(account?.trialUsed || 0) : 0;
+  const weeklyWindowStartedAt = Number(account?.weeklyWindowStartedAt || 0);
+  const weeklyWindowIsActive = weeklyWindowStartedAt > now - WEEKLY_WINDOW_SECONDS;
+  const weeklyCreditsUsed = weeklyWindowIsActive ? Number(account?.weeklyCreditsUsed || 0) : 0;
+  const weeklyCreditsRemaining = Math.max(0, WEEKLY_FREE_CREDITS - weeklyCreditsUsed);
+  const bonusCredits = Math.max(0, Number(account?.bonusCredits || 0));
   return {
-    trialLimit: FREE_TRIAL_REPLIES,
-    trialUsed,
-    trialRemaining: Math.max(0, FREE_TRIAL_REPLIES - trialUsed),
-    trialResetsAt: trialWindowIsActive && trialUsed > 0 ? trialWindowStartedAt + TRIAL_WINDOW_SECONDS : null,
+    weeklyCreditsLimit: WEEKLY_FREE_CREDITS,
+    weeklyCreditsUsed,
+    weeklyCreditsRemaining,
+    weeklyCreditsResetsAt: weeklyWindowIsActive && weeklyCreditsUsed > 0
+      ? weeklyWindowStartedAt + WEEKLY_WINDOW_SECONDS
+      : null,
+    bonusCredits,
+    creditsRemaining: weeklyCreditsRemaining + bonusCredits,
+    referralCode: account?.referralCode || null,
     isPaid,
     paidUntil: isPaid ? paidUntil : null,
     priceNaira: MONTHLY_PRICE_NAIRA,
   };
 }
 
-async function releaseTrialReply(env, userId) {
-  await env.DB.prepare(
-    "UPDATE users SET trial_replies_used = MAX(0, trial_replies_used - 1), trial_window_started_at = CASE WHEN trial_replies_used <= 1 THEN NULL ELSE trial_window_started_at END WHERE id = ?",
-  ).bind(userId).run();
+async function releaseCredit(env, userId, creditSource, weeklyWindowStartedAt) {
+  if (creditSource === "weekly") {
+    await env.DB.prepare(
+      "UPDATE users SET weekly_credits_used = MAX(0, weekly_credits_used - 1), weekly_window_started_at = CASE WHEN weekly_credits_used <= 1 THEN NULL ELSE weekly_window_started_at END WHERE id = ? AND weekly_window_started_at = ?",
+    ).bind(userId, weeklyWindowStartedAt).run();
+  } else if (creditSource === "bonus") {
+    await env.DB.prepare(
+      "UPDATE users SET bonus_credits = bonus_credits + 1 WHERE id = ?",
+    ).bind(userId).run();
+  }
 }
 
 function replyFailureMessage(error) {
@@ -345,7 +359,8 @@ export async function generateChatReply(env, {
   assistantMessageId,
   messages,
   agent,
-  usedTrialReply,
+  creditSource,
+  weeklyWindowStartedAt,
 }) {
   try {
     const answer = await callDoomGPT(messages, new AbortController().signal, agent);
@@ -367,7 +382,7 @@ export async function generateChatReply(env, {
     await env.DB.prepare(
       "UPDATE messages SET content = ?, status = 'failed' WHERE id = ? AND chat_id = ? AND role = 'assistant' AND status = 'pending'",
     ).bind(content, assistantMessageId, chatId).run();
-    if (usedTrialReply) await releaseTrialReply(env, userId);
+    await releaseCredit(env, userId, creditSource, weeklyWindowStartedAt);
     return { content, status: "failed" };
   }
 }
@@ -474,19 +489,38 @@ async function handleApi(request, env) {
     const body = await readJson(request);
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
+    const referralCode = typeof body?.referralCode === "string" ? body.referralCode.trim().toLowerCase() : "";
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
       return json({ error: "Enter a valid email address." }, 400);
     }
     if (password.length < 8 || password.length > 128) {
       return json({ error: "Use a password between 8 and 128 characters." }, 400);
     }
+    if (referralCode && !/^[a-f0-9]{16}$/.test(referralCode)) {
+      return json({ error: "That referral link is invalid." }, 400);
+    }
+
+    const referrer = referralCode
+      ? await env.DB.prepare("SELECT id FROM users WHERE referral_code = ?").bind(referralCode).first()
+      : null;
+    if (referralCode && !referrer) return json({ error: "That referral link is invalid." }, 400);
 
     const salt = randomHex(16);
     const userId = crypto.randomUUID();
+    const ownReferralCode = randomHex(8);
     const passwordHash = await hashPassword(password, salt);
     try {
-      await env.DB.prepare("INSERT INTO users (id, email, password_hash, password_salt) VALUES (?, ?, ?, ?)")
-        .bind(userId, email, passwordHash, salt).run();
+      const signupStatements = [
+        env.DB.prepare(
+          "INSERT INTO users (id, email, password_hash, password_salt, referral_code, referred_by) VALUES (?, ?, ?, ?, ?, ?)",
+        ).bind(userId, email, passwordHash, salt, ownReferralCode, referrer?.id || null),
+      ];
+      if (referrer) {
+        signupStatements.push(env.DB.prepare(
+          "UPDATE users SET bonus_credits = bonus_credits + ? WHERE id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND referred_by = ?)",
+        ).bind(REFERRAL_BONUS_CREDITS, referrer.id, userId, referrer.id));
+      }
+      await env.DB.batch(signupStatements);
     } catch (error) {
       if (String(error).includes("UNIQUE")) {
         return json({ error: "An account with that email already exists." }, 409);
@@ -751,16 +785,31 @@ async function handleApi(request, env) {
       : null;
     if (pendingReply) return json({ error: "Wait for the current reply to finish before sending another message." }, 409);
 
-    const entitlement = await env.DB.prepare(
-      "UPDATE users SET trial_replies_used = CASE WHEN plan_expires_at > unixepoch() THEN trial_replies_used WHEN trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? THEN 1 ELSE trial_replies_used + 1 END, trial_window_started_at = CASE WHEN plan_expires_at > unixepoch() THEN trial_window_started_at WHEN trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? THEN unixepoch() ELSE trial_window_started_at END WHERE id = ? AND (plan_expires_at > unixepoch() OR trial_window_started_at IS NULL OR trial_window_started_at <= unixepoch() - ? OR trial_replies_used < ?) RETURNING trial_replies_used AS trialUsed, trial_window_started_at AS trialWindowStartedAt, plan_expires_at AS paidUntil",
-    ).bind(TRIAL_WINDOW_SECONDS, TRIAL_WINDOW_SECONDS, user.id, TRIAL_WINDOW_SECONDS, FREE_TRIAL_REPLIES).first();
+    let entitlement = await env.DB.prepare(
+      "UPDATE users SET weekly_credits_used = CASE WHEN plan_expires_at > unixepoch() THEN weekly_credits_used WHEN weekly_window_started_at IS NULL OR weekly_window_started_at <= unixepoch() - ? THEN 1 ELSE weekly_credits_used + 1 END, weekly_window_started_at = CASE WHEN plan_expires_at > unixepoch() THEN weekly_window_started_at WHEN weekly_window_started_at IS NULL OR weekly_window_started_at <= unixepoch() - ? THEN unixepoch() ELSE weekly_window_started_at END WHERE id = ? AND (plan_expires_at > unixepoch() OR weekly_window_started_at IS NULL OR weekly_window_started_at <= unixepoch() - ? OR weekly_credits_used < ?) RETURNING weekly_window_started_at AS weeklyWindowStartedAt, plan_expires_at AS paidUntil",
+    ).bind(
+      WEEKLY_WINDOW_SECONDS,
+      WEEKLY_WINDOW_SECONDS,
+      user.id,
+      WEEKLY_WINDOW_SECONDS,
+      WEEKLY_FREE_CREDITS,
+    ).first();
+    let creditSource = entitlement
+      ? Number(entitlement.paidUntil || 0) > Math.floor(Date.now() / 1000) ? "paid" : "weekly"
+      : "";
+    if (!entitlement) {
+      entitlement = await env.DB.prepare(
+        "UPDATE users SET bonus_credits = bonus_credits - 1 WHERE id = ? AND bonus_credits > 0 RETURNING weekly_window_started_at AS weeklyWindowStartedAt, plan_expires_at AS paidUntil",
+      ).bind(user.id).first();
+      if (entitlement) creditSource = "bonus";
+    }
     if (!entitlement) {
       return json({
-        error: "You've used all 15 free requests for this 24-hour period. Try again after it renews or upgrade.",
+        error: "You've used all your weekly and referral credits. Try again after your weekly credits renew or upgrade.",
         billing: await getBillingStatus(env, user.id),
       }, 402);
     }
-    const usedTrialReply = Number(entitlement.paidUntil || 0) <= Math.floor(Date.now() / 1000);
+    const weeklyWindowStartedAt = Number(entitlement.weeklyWindowStartedAt || 0);
 
     if (!chat) {
       chatId = crypto.randomUUID();
@@ -825,7 +874,8 @@ async function handleApi(request, env) {
       assistantMessageId,
       messages: requestMessages,
       agent,
-      usedTrialReply,
+      creditSource,
+      weeklyWindowStartedAt,
     });
     return json({
       chat: { id: chatId, title: chat.title },
