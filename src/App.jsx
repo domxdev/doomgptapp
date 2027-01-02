@@ -106,6 +106,9 @@ function App() {
   );
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
+  const [verificationPending, setVerificationPending] = useState(false);
+  const [verificationCode, setVerificationCode] = useState("");
+  const [verificationNotice, setVerificationNotice] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [chats, setChats] = useState([]);
@@ -455,25 +458,82 @@ function App() {
   async function submitAuth(event) {
     event.preventDefault();
     setAuthError("");
+    setVerificationNotice("");
     setAuthLoading(true);
     try {
       const endpoint = authMode === "signup" ? "/auth/signup" : "/auth/login";
       const referralCode = authMode === "signup"
         ? new URLSearchParams(window.location.search).get("ref")
         : null;
-      const { user: authenticatedUser } = await api(endpoint, {
+      const result = await api(endpoint, {
         method: "POST",
         body: JSON.stringify({ email, password, ...(referralCode ? { referralCode } : {}) }),
       });
-      setUser(authenticatedUser);
-      localStorage.setItem(CACHED_ACCOUNT_KEY, authenticatedUser.email);
-      setOfflineMode(false);
-      setPassword("");
+      if (result.verificationRequired) {
+        setVerificationPending(true);
+        setVerificationCode("");
+        setPassword("");
+        setVerificationNotice(`We sent a six-digit code to ${email}. It expires in 10 minutes.`);
+        return;
+      }
+      completeAuthentication(result.user);
     } catch (error) {
       setAuthError(error.message);
     } finally {
       setAuthLoading(false);
     }
+  }
+
+  function completeAuthentication(authenticatedUser) {
+    setUser(authenticatedUser);
+    localStorage.setItem(CACHED_ACCOUNT_KEY, authenticatedUser.email);
+    setOfflineMode(false);
+    setPassword("");
+  }
+
+  async function verifyEmail(event) {
+    event.preventDefault();
+    setAuthError("");
+    setVerificationNotice("");
+    setAuthLoading(true);
+    try {
+      const { user: authenticatedUser } = await api("/auth/verify-email", {
+        method: "POST",
+        body: JSON.stringify({ email, code: verificationCode }),
+      });
+      completeAuthentication(authenticatedUser);
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function resendVerificationCode() {
+    setAuthError("");
+    setVerificationNotice("");
+    setAuthLoading(true);
+    try {
+      await api("/auth/resend-verification", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+      });
+      setVerificationPending(true);
+      setVerificationCode("");
+      setVerificationNotice(`If ${email} needs verification, a new code has been sent.`);
+    } catch (error) {
+      setAuthError(error.message);
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  function changeAuthMode(nextMode) {
+    setAuthMode(nextMode);
+    setAuthError("");
+    setVerificationNotice("");
+    setVerificationPending(false);
+    setVerificationCode("");
   }
 
   async function copyReferralLink() {
@@ -985,18 +1045,32 @@ function App() {
             <div className="story-foot"><span className="story-line" /><span>PRACTICE WITH AUTHORIZATION</span></div>
           </section>
           <section className="auth-panel">
-            <div className="auth-panel-top"><span className="auth-kicker">{authMode === "login" ? "WELCOME BACK" : "START LEARNING"}</span><span className="auth-status"><span /> SECURE ACCESS</span></div>
-            <h2>{authMode === "login" ? "Sign in" : "Create your account"}</h2>
-            <p className="auth-subtitle">{authMode === "login" ? "Continue your cybersecurity learning." : "Create your ethical security learning space."}</p>
-            <form className="auth-form" onSubmit={submitAuth}>
-              <label htmlFor="email">EMAIL ADDRESS</label>
-              <input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
-              <label htmlFor="password">PASSWORD</label>
-              <input id="password" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="At least 8 characters" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required />
-              {authError && <p className="form-error">{authError}</p>}
-              <button className="auth-submit" type="submit" disabled={authLoading}>{authLoading ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"}<ArrowUp size={16} /></button>
-            </form>
-            <p className="auth-switch">{authMode === "login" ? "New to DoomGPT?" : "Already have an account?"}<button onClick={() => { setAuthMode(authMode === "login" ? "signup" : "login"); setAuthError(""); }}>{authMode === "login" ? "Create an account" : "Sign in"}</button></p>
+            <div className="auth-panel-top"><span className="auth-kicker">{verificationPending ? "EMAIL VERIFICATION" : authMode === "login" ? "WELCOME BACK" : "START LEARNING"}</span><span className="auth-status"><span /> SECURE ACCESS</span></div>
+            <h2>{verificationPending ? "Check your inbox" : authMode === "login" ? "Sign in" : "Create your account"}</h2>
+            <p className="auth-subtitle">{verificationPending ? `Enter the six-digit code sent to ${email}.` : authMode === "login" ? "Continue your cybersecurity learning." : "Create your ethical security learning space."}</p>
+            {verificationPending ? (
+              <form className="auth-form" onSubmit={verifyEmail}>
+                <label htmlFor="verification-code">VERIFICATION CODE</label>
+                <input id="verification-code" type="text" inputMode="numeric" autoComplete="one-time-code" placeholder="000000" value={verificationCode} onChange={(event) => setVerificationCode(event.target.value.replace(/\D/g, "").slice(0, 6))} pattern="[0-9]{6}" maxLength={6} required />
+                {verificationNotice && <p className="form-notice" role="status">{verificationNotice}</p>}
+                {authError && <p className="form-error">{authError}</p>}
+                <button className="auth-submit" type="submit" disabled={authLoading || verificationCode.length !== 6}>{authLoading ? "Verifying..." : "Verify email"}<ArrowUp size={16} /></button>
+                <button className="auth-resend" type="button" onClick={resendVerificationCode} disabled={authLoading}>Resend code</button>
+              </form>
+            ) : (
+              <form className="auth-form" onSubmit={submitAuth}>
+                <label htmlFor="email">EMAIL ADDRESS</label>
+                <input id="email" type="email" autoComplete="email" placeholder="you@example.com" value={email} onChange={(event) => setEmail(event.target.value)} required />
+                <label htmlFor="password">PASSWORD</label>
+                <input id="password" type="password" autoComplete={authMode === "login" ? "current-password" : "new-password"} placeholder="At least 8 characters" value={password} onChange={(event) => setPassword(event.target.value)} minLength={8} required />
+                {authError && <p className="form-error">{authError}</p>}
+                <button className="auth-submit" type="submit" disabled={authLoading}>{authLoading ? "Please wait..." : authMode === "login" ? "Sign in" : "Create account"}<ArrowUp size={16} /></button>
+                {authMode === "login" && <button className="auth-resend" type="button" onClick={resendVerificationCode} disabled={authLoading || !email.trim()}>Resend verification code</button>}
+              </form>
+            )}
+            {verificationPending
+              ? <p className="auth-switch">Wrong email address?<button onClick={() => changeAuthMode(authMode)}>Change email</button></p>
+              : <p className="auth-switch">{authMode === "login" ? "New to DoomGPT?" : "Already have an account?"}<button onClick={() => changeAuthMode(authMode === "login" ? "signup" : "login")}>{authMode === "login" ? "Create an account" : "Sign in"}</button></p>}
             <div className="auth-privacy"><ShieldCheck size={15} /><span>Your conversations stay yours. Protected with secure, HttpOnly sessions.</span></div>
           </section>
         </div>

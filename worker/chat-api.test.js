@@ -249,8 +249,13 @@ test("registers an authenticated device token for push notifications", async () 
   }]);
 });
 
-test("awards two banked credits after a referred signup succeeds", async () => {
+test("requires email verification before awarding referral credits", async () => {
   const batches = [];
+  const sentMessages = [];
+  globalThis.fetch = async (url, options) => {
+    sentMessages.push({ url, headers: options.headers, body: JSON.parse(options.body) });
+    return Response.json({ id: "resend-message-1" });
+  };
   const DB = {
     prepare(query) {
       return {
@@ -280,17 +285,133 @@ test("awards two banked credits after a referred signup succeeds", async () => {
       password: "secure-password",
       referralCode: "A1B2C3D4E5F60718",
     }),
-  }), { DB });
+  }), {
+    DB,
+    RESEND_API_KEY: "re_test-api-key",
+    RESEND_FROM_EMAIL: "verify@example.com",
+  });
 
-  assert.equal(response.status, 201);
+  assert.equal(response.status, 202);
+  assert.deepEqual(await response.json(), { verificationRequired: true });
+  assert.equal(response.headers.get("Set-Cookie"), null);
   assert.equal(batches.length, 1);
   assert.equal(batches[0].length, 2);
-  assert.match(batches[0][0].query, /referral_code, referred_by/);
+  assert.match(batches[0][0].query, /referral_code, referred_by, email_verified/);
   assert.equal(batches[0][0].values[1], "new-user@example.com");
   assert.equal(batches[0][0].values[4].length, 16);
   assert.equal(batches[0][0].values[5], "referrer-1");
-  assert.match(batches[0][1].query, /bonus_credits = bonus_credits \+ \?/);
-  assert.deepEqual(batches[0][1].values, [2, "referrer-1", batches[0][0].values[0], "referrer-1"]);
+  assert.match(batches[0][1].query, /INSERT INTO email_verification_codes/);
+  assert.equal(sentMessages.length, 1);
+  assert.equal(sentMessages[0].url, "https://api.resend.com/emails");
+  assert.equal(sentMessages[0].headers.Authorization, "Bearer re_test-api-key");
+  assert.equal(sentMessages[0].body.from, "verify@example.com");
+  assert.deepEqual(sentMessages[0].body.to, ["new-user@example.com"]);
+  assert.equal(sentMessages[0].body.subject, "Your DoomGPT verification code");
+  assert.match(sentMessages[0].body.text, /Your DoomGPT verification code is \d{6}\. It expires in 10 minutes\./);
+  assert.doesNotMatch(JSON.stringify(batches), /bonus_credits/);
+});
+
+test("a valid email code verifies the account and grants its referral reward once", async () => {
+  const code = "492581";
+  const userId = "pending-user";
+  const resendApiKey = "re_test-api-key";
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(resendApiKey),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const digest = await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${userId}:${code}`),
+  );
+  const codeHash = [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  const batches = [];
+  const queries = [];
+  const DB = {
+    prepare(query) {
+      return {
+        query,
+        values: [],
+        bind(...values) {
+          this.values = values;
+          return this;
+        },
+        async first() {
+          queries.push({ query: this.query, values: this.values });
+          if (this.query.includes("LEFT JOIN email_verification_codes")) {
+            return {
+              id: userId,
+              email: "new-user@example.com",
+              email_verified: 0,
+              is_suspended: 0,
+              code_hash: codeHash,
+              expires_at: Math.floor(Date.now() / 1000) + 300,
+              attempts: 0,
+            };
+          }
+          return null;
+        },
+        async run() {
+          queries.push({ query: this.query, values: this.values });
+        },
+      };
+    },
+    async batch(statements) {
+      batches.push(statements.map(({ query, values }) => ({ query, values })));
+      return [{ meta: { changes: 1 } }, { meta: { changes: 1 } }, { meta: { changes: 1 } }];
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/auth/verify-email", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "new-user@example.com", code }),
+  }), { DB, RESEND_API_KEY: resendApiKey });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), {
+    user: { id: userId, email: "new-user@example.com" },
+  });
+  assert.match(response.headers.get("Set-Cookie"), /doomgpt_session=/);
+  assert.equal(batches.length, 1);
+  assert.match(batches[0][0].query, /SET email_verified = 1/);
+  assert.match(batches[0][1].query, /bonus_credits = bonus_credits \+/);
+  assert.match(batches[0][1].query, /changes\(\) = 1/);
+  assert.match(batches[0][2].query, /DELETE FROM email_verification_codes/);
+  assert.match(queries.at(-1).query, /INSERT INTO sessions/);
+});
+
+test("unverified users cannot sign in before confirming their email", async () => {
+  const password = "secure-password";
+  const salt = "00112233445566778899aabbccddeeff";
+  const DB = {
+    prepare(query) {
+      return {
+        bind() { return this; },
+        async first() {
+          return {
+            id: "pending-user",
+            email: "pending@example.com",
+            password_hash: await passwordHash(password, salt),
+            password_salt: salt,
+            is_suspended: 0,
+            email_verified: 0,
+          };
+        },
+      };
+    },
+  };
+  const response = await worker.fetch(new Request("https://doomgpt.test/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email: "pending@example.com", password }),
+  }), { DB });
+
+  assert.equal(response.status, 403);
+  assert.match((await response.json()).error, /verify your email/i);
+  assert.equal(response.headers.get("Set-Cookie"), null);
 });
 
 test("suspended users cannot create new sessions", async () => {

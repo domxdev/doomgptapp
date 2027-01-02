@@ -8,6 +8,9 @@ const MAX_MESSAGE_LENGTH = 8000;
 const WEEKLY_FREE_CREDITS = 5;
 const WEEKLY_WINDOW_SECONDS = 7 * 24 * 60 * 60;
 const REFERRAL_BONUS_CREDITS = 2;
+const EMAIL_VERIFICATION_SECONDS = 10 * 60;
+const EMAIL_VERIFICATION_RESEND_SECONDS = 60;
+const EMAIL_VERIFICATION_MAX_ATTEMPTS = 5;
 const MONTHLY_ACCESS_SECONDS = 30 * 24 * 60 * 60;
 const MONTHLY_PRICE_NAIRA = 12000;
 const MONTHLY_PRICE_KOBO = MONTHLY_PRICE_NAIRA * 100;
@@ -193,11 +196,57 @@ function randomHex(length = 32) {
   return bytesToHex(crypto.getRandomValues(new Uint8Array(length)));
 }
 
-function base64UrlEncode(value) {
-  const bytes = typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
+function hasResendConfig(env) {
+  return Boolean(
+    typeof env.RESEND_API_KEY === "string"
+    && env.RESEND_API_KEY
+    && typeof env.RESEND_FROM_EMAIL === "string"
+    && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(env.RESEND_FROM_EMAIL),
+  );
+}
+
+async function hashVerificationCode(env, userId, code) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(env.RESEND_API_KEY),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  return bytesToHex(await crypto.subtle.sign(
+    "HMAC",
+    key,
+    new TextEncoder().encode(`${userId}:${code}`),
+  ));
+}
+
+async function sendVerificationEmail(env, email, code) {
+  if (!hasResendConfig(env)) {
+    throw new Error("Email verification is not configured yet. Please try again later.");
+  }
+
+  const response = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.RESEND_API_KEY}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from: env.RESEND_FROM_EMAIL,
+      to: [email],
+      subject: "Your DoomGPT verification code",
+      text: `Your DoomGPT verification code is ${code}. It expires in 10 minutes.\n\nIf you did not create a DoomGPT account, you can ignore this email.`,
+    }),
+  });
+  if (!response.ok) {
+    console.error("Resend verification email request failed:", response.status);
+    throw new Error("Could not send a verification code. Please try again later.");
+  }
+}
+
+function createVerificationCode() {
+  const value = crypto.getRandomValues(new Uint32Array(1))[0] % 900000;
+  return String(value + 100000);
 }
 
 async function getFcmAccessToken(env) {
@@ -392,7 +441,7 @@ async function currentUser(request, env) {
   const token = parseCookies(request.headers.get("Cookie") || "")[COOKIE_NAME];
   if (!token) return null;
   return env.DB.prepare(
-    "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > unixepoch() AND users.is_suspended = 0",
+    "SELECT users.id, users.email FROM sessions JOIN users ON users.id = sessions.user_id WHERE sessions.token_hash = ? AND sessions.expires_at > unixepoch() AND users.is_suspended = 0 AND users.email_verified = 1",
   ).bind(await hashToken(token)).first();
 }
 
@@ -496,6 +545,9 @@ async function handleApi(request, env) {
     if (password.length < 8 || password.length > 128) {
       return json({ error: "Use a password between 8 and 128 characters." }, 400);
     }
+    if (!hasResendConfig(env)) {
+      return json({ error: "Email verification is not configured yet. Please try again later." }, 503);
+    }
     if (referralCode && !/^[a-f0-9]{16}$/.test(referralCode)) {
       return json({ error: "That referral link is invalid." }, 400);
     }
@@ -509,28 +561,125 @@ async function handleApi(request, env) {
     const userId = crypto.randomUUID();
     const ownReferralCode = randomHex(8);
     const passwordHash = await hashPassword(password, salt);
+    const verificationCode = createVerificationCode();
+    const now = Math.floor(Date.now() / 1000);
+    const verificationCodeHash = await hashVerificationCode(env, userId, verificationCode);
     try {
-      const signupStatements = [
+      await env.DB.batch([
         env.DB.prepare(
-          "INSERT INTO users (id, email, password_hash, password_salt, referral_code, referred_by) VALUES (?, ?, ?, ?, ?, ?)",
+          "INSERT INTO users (id, email, password_hash, password_salt, referral_code, referred_by, email_verified) VALUES (?, ?, ?, ?, ?, ?, 0)",
         ).bind(userId, email, passwordHash, salt, ownReferralCode, referrer?.id || null),
-      ];
-      if (referrer) {
-        signupStatements.push(env.DB.prepare(
-          "UPDATE users SET bonus_credits = bonus_credits + ? WHERE id = ? AND EXISTS (SELECT 1 FROM users WHERE id = ? AND referred_by = ?)",
-        ).bind(REFERRAL_BONUS_CREDITS, referrer.id, userId, referrer.id));
-      }
-      await env.DB.batch(signupStatements);
+        env.DB.prepare(
+          "INSERT INTO email_verification_codes (user_id, code_hash, expires_at, attempts, last_sent_at) VALUES (?, ?, ?, 0, ?)",
+        ).bind(userId, verificationCodeHash, now + EMAIL_VERIFICATION_SECONDS, now),
+      ]);
     } catch (error) {
       if (String(error).includes("UNIQUE")) {
         return json({ error: "An account with that email already exists." }, 409);
       }
       throw error;
     }
-    const token = await createSession(userId, env);
+    try {
+      await sendVerificationEmail(env, email, verificationCode);
+    } catch (error) {
+      await env.DB.prepare("DELETE FROM users WHERE id = ? AND email_verified = 0").bind(userId).run();
+      console.error("Could not deliver a signup verification email.", error);
+      return json({ error: error.message }, 502);
+    }
+    return json({ verificationRequired: true }, 202);
+  }
+
+  if (pathname === "/api/auth/resend-verification" && method === "POST") {
+    const body = await readJson(request);
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return json({ error: "Enter a valid email address." }, 400);
+    }
+    if (!hasResendConfig(env)) {
+      return json({ error: "Email verification is not configured yet. Please try again later." }, 503);
+    }
+    const pending = await env.DB.prepare(
+      "SELECT users.id, users.email_verified, codes.last_sent_at FROM users LEFT JOIN email_verification_codes codes ON codes.user_id = users.id WHERE users.email = ?",
+    ).bind(email).first();
+    if (!pending || pending.email_verified) return json({ ok: true });
+
+    const now = Math.floor(Date.now() / 1000);
+    if (Number(pending.last_sent_at || 0) > now - EMAIL_VERIFICATION_RESEND_SECONDS) {
+      return json({ error: "Please wait a minute before requesting another code." }, 429);
+    }
+    const verificationCode = createVerificationCode();
+    const verificationCodeHash = await hashVerificationCode(env, pending.id, verificationCode);
+    await env.DB.prepare(
+      "INSERT INTO email_verification_codes (user_id, code_hash, expires_at, attempts, last_sent_at) VALUES (?, ?, ?, 0, ?) ON CONFLICT(user_id) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0, last_sent_at = excluded.last_sent_at",
+    ).bind(pending.id, verificationCodeHash, now + EMAIL_VERIFICATION_SECONDS, now).run();
+    try {
+      await sendVerificationEmail(env, email, verificationCode);
+    } catch (error) {
+      await env.DB.prepare(
+        "UPDATE email_verification_codes SET last_sent_at = 0 WHERE user_id = ?",
+      ).bind(pending.id).run();
+      console.error("Could not deliver a resent verification email.", error);
+      return json({ error: error.message }, 502);
+    }
+    return json({ ok: true });
+  }
+
+  if (pathname === "/api/auth/verify-email" && method === "POST") {
+    const body = await readJson(request);
+    const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+    const code = typeof body?.code === "string" ? body.code.trim() : "";
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 254) {
+      return json({ error: "Enter a valid email address." }, 400);
+    }
+    if (!/^\d{6}$/.test(code)) return json({ error: "Enter the six-digit verification code." }, 400);
+    if (typeof env.RESEND_API_KEY !== "string" || !env.RESEND_API_KEY) {
+      return json({ error: "Email verification is not configured yet. Please try again later." }, 503);
+    }
+    const pending = await env.DB.prepare(
+      "SELECT users.id, users.email, users.email_verified, users.is_suspended, codes.code_hash, codes.expires_at, codes.attempts FROM users LEFT JOIN email_verification_codes codes ON codes.user_id = users.id WHERE users.email = ?",
+    ).bind(email).first();
+    if (!pending) return json({ error: "The verification code is invalid or expired." }, 400);
+    if (pending.is_suspended) {
+      return json({ error: "This account has been suspended. Contact support for assistance." }, 403);
+    }
+    if (pending.email_verified) return json({ error: "This email is already verified. Please sign in." }, 409);
+    if (!pending.code_hash) return json({ error: "Request a new verification code." }, 400);
+    if (Number(pending.attempts) >= EMAIL_VERIFICATION_MAX_ATTEMPTS) {
+      return json({ error: "Too many incorrect attempts. Request a new code." }, 429);
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (Number(pending.expires_at) <= now) {
+      return json({ error: "This code has expired. Request a new one." }, 410);
+    }
+    const codeHash = await hashVerificationCode(env, pending.id, code);
+    if (!hashesMatch(codeHash, pending.code_hash)) {
+      const attempts = Number(pending.attempts) + 1;
+      await env.DB.prepare(
+        "UPDATE email_verification_codes SET attempts = attempts + 1 WHERE user_id = ? AND attempts < ?",
+      ).bind(pending.id, EMAIL_VERIFICATION_MAX_ATTEMPTS).run();
+      return json({
+        error: attempts >= EMAIL_VERIFICATION_MAX_ATTEMPTS
+          ? "Too many incorrect attempts. Request a new code."
+          : "That verification code is incorrect.",
+      }, attempts >= EMAIL_VERIFICATION_MAX_ATTEMPTS ? 429 : 400);
+    }
+
+    const results = await env.DB.batch([
+      env.DB.prepare(
+        "UPDATE users SET email_verified = 1 WHERE id = ? AND email_verified = 0 AND is_suspended = 0 AND EXISTS (SELECT 1 FROM email_verification_codes WHERE user_id = ? AND code_hash = ? AND expires_at > unixepoch() AND attempts < ?)",
+      ).bind(pending.id, pending.id, pending.code_hash, EMAIL_VERIFICATION_MAX_ATTEMPTS),
+      env.DB.prepare(
+        "UPDATE users SET bonus_credits = bonus_credits + ? WHERE id = (SELECT referred_by FROM users WHERE id = ? AND email_verified = 1) AND changes() = 1",
+      ).bind(REFERRAL_BONUS_CREDITS, pending.id),
+      env.DB.prepare("DELETE FROM email_verification_codes WHERE user_id = ?").bind(pending.id),
+    ]);
+    if (Number(results?.[0]?.meta?.changes || 0) !== 1) {
+      return json({ error: "The verification code is invalid or expired. Request a new one." }, 400);
+    }
+    const token = await createSession(pending.id, env);
     return json(
-      { user: { id: userId, email } },
-      201,
+      { user: { id: pending.id, email: pending.email } },
+      200,
       { "Set-Cookie": cookie(token, SESSION_DAYS * 86400, new URL(request.url).protocol === "https:") },
     );
   }
@@ -540,7 +689,7 @@ async function handleApi(request, env) {
     const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body?.password === "string" ? body.password : "";
     const user = await env.DB.prepare(
-      "SELECT id, email, password_hash, password_salt, is_suspended FROM users WHERE email = ?",
+      "SELECT id, email, password_hash, password_salt, is_suspended, email_verified FROM users WHERE email = ?",
     ).bind(email).first();
     const candidateHash = await hashPassword(password, user?.password_salt || "00".repeat(16));
     if (!user || !hashesMatch(candidateHash, user.password_hash)) {
@@ -548,6 +697,9 @@ async function handleApi(request, env) {
     }
     if (user.is_suspended) {
       return json({ error: "This account has been suspended. Contact support for assistance." }, 403);
+    }
+    if (!user.email_verified) {
+      return json({ error: "Verify your email before signing in. Request a new code below." }, 403);
     }
     const token = await createSession(user.id, env);
     return json(

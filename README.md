@@ -1,6 +1,6 @@
 # DoomGPT
 
-DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. Free accounts get five successful AI replies per rolling seven-day period; the period starts with the first reply, and the app shows the next renewal time. Each successful signup through a referral link gives the referrer two banked credits that do not expire. A verified Paystack payment of NGN 12,000 adds 30 days of access. The admin dashboard can suspend accounts, blocking new sign-ins and revoking existing sessions until the account is restored.
+DoomGPT is a Cloudflare-hosted cybersecurity learning app. The React interface is served by a Cloudflare Worker, accounts and conversations are stored in D1, and replies come from the configured DoomGPT prompt/response API. New accounts must verify their email with a code before they can sign in or use free credits. Free accounts get five successful AI replies per rolling seven-day period; the period starts with the first reply, and the app shows the next renewal time. Each verified signup through a referral link gives the referrer two banked credits that do not expire. A verified Paystack payment of NGN 12,000 adds 30 days of access. The admin dashboard can suspend accounts, blocking new sign-ins and revoking existing sessions until the account is restored.
 
 ## Run locally
 
@@ -46,12 +46,25 @@ npm run android:apk
 
 For local Paystack test payments, create an ignored `.dev.vars` file with `PAYSTACK_SECRET_KEY="sk_test_..."`. Never commit this file or expose the key in frontend code. For production, set the key with `npx wrangler secret put PAYSTACK_SECRET_KEY`. Payments are one-time and grant 30 days; customers renew manually, with no automatic recurring charges. Chat unlocks only after the server verifies the transaction with Paystack.
 
+## Email verification
+
+Signup codes are sent through the Resend Email API, which works from Cloudflare Workers. Create a Resend account, add and verify a sending domain, and choose a sender address on that domain. A verified sender is required for sending signup codes to other people.
+
+For local development, add these values to the ignored `.dev.vars` file:
+
+```dotenv
+RESEND_API_KEY="re_..."
+RESEND_FROM_EMAIL="verify@your-verified-domain.com"
+```
+
+For production, set `RESEND_API_KEY` as a Cloudflare Worker secret. `RESEND_FROM_EMAIL` is configured in `wrangler.jsonc` and must be an address on the domain verified with Resend. Apply pending D1 migrations and deploy the Worker. Verification codes expire after 10 minutes, allow five attempts, and can be resent once per minute. Resending replaces any outstanding code, including codes created before changing the Resend API key.
+
 ## Deploy
 
 1. This repository is configured to use the `doomgpt` D1 database in its Cloudflare account. If deploying to another account, create a D1 database and update `database_name` and `database_id` in `wrangler.jsonc`.
 2. Apply all pending migrations to the remote database before deploying: `npx wrangler d1 migrations apply doomgpt --remote`.
-3. Configure `PAYSTACK_SECRET_KEY` and the three `FCM_*` secrets with `npx wrangler secret put <NAME>`.
+3. Configure `PAYSTACK_SECRET_KEY`, the three `FCM_*` secrets, and `RESEND_API_KEY` with `npx wrangler secret put <NAME>`. `RESEND_FROM_EMAIL` is set in `wrangler.jsonc`.
 4. Deploy with `npm run deploy`.
 5. Deploy `admin-worker.js` as a separate Worker, bind `DB` to the same D1 database, and configure `ADMIN_PASSWORD` as a secret with at least 32 bytes.
 
-The starter includes email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, server-enforced weekly and referral credits, and Paystack payment verification. Add email verification and rate limiting before opening signups to the public.
+The starter includes verified email/password accounts, expiring HttpOnly sessions, conversation history, Markdown replies, chat deletion, server-enforced weekly and referral credits, and Paystack payment verification. Configure signup rate limiting and anti-automation checks before opening signups to the public.

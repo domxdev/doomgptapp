@@ -3,6 +3,10 @@
   "name": "doomgptapp",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-12",
+  "keep_vars": true,
+  "vars": {
+    "RESEND_FROM_EMAIL": "verify@doomgpt.prod.page"
+  },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

@@ -64,6 +64,10 @@ button:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-
 .auth-submit:hover { background: var(--red-hot); transform: translateY(-1px); box-shadow: 0 8px 22px rgba(240,82,73,.2); }
 .auth-submit:disabled { opacity: .65; cursor: wait; }
 .form-error { color: #ff8078; margin: -7px 0 16px; font-size: 10px; line-height: 1.6; }
+.form-notice { color: #b8d99a; margin: -7px 0 16px; font-size: 10px; line-height: 1.6; }
+.auth-resend { align-self: center; margin: 13px 0 0; padding: 4px; border: 0; color: #aaa3a0; background: transparent; cursor: pointer; font-size: 11px; }
+.auth-resend:hover:not(:disabled) { color: var(--red-hot); }
+.auth-resend:disabled { opacity: .6; cursor: wait; }
 .auth-switch { margin: 22px 0 0; color: #96918f; font-size: 12px; }
 .auth-switch button { background: none; border: 0; color: var(--paper); padding: 0 0 0 6px; cursor: pointer; font-size: 12px; }
 .auth-switch button:hover { color: var(--red-hot); }
